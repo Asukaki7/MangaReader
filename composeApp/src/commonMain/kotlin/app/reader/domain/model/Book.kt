@@ -1,0 +1,21 @@
+package app.reader.domain.model
+
+enum class BookType {
+    PDF,
+    CBZ,
+    IMAGE_FOLDER,
+    TXT,
+    EPUB,
+}
+
+data class Book(
+    val id: String,
+    val title: String,
+    val type: BookType,
+    val coverPath: String? = null,
+    val filePath: String,
+    val totalPages: Int = 0,
+    val currentPage: Int = 0,
+    val addedAt: Long = 0L,
+    val lastReadAt: Long = 0L,
+)

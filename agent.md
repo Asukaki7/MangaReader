@@ -3,7 +3,7 @@
 > 本文件是项目的「架构北极星」。当上下文打满或新成员（含 AI Agent）介入时，先读这里。
 > 任何 PR 涉及【新增模块 / 新增 expect / 改变路由 / 改变表结构 / 引入新依赖】必须同步更新对应小节。
 
-最近更新：M0 完成（基础架构与三标签底栏导航）
+最近更新：M1 完成（本地导入 + 书架 + 多图片批量导入）
 
 ---
 
@@ -30,13 +30,14 @@
 | UI | Compose Multiplatform | 1.10.3 | Material 3 |
 | Material3 | `org.jetbrains.compose.material3` | 1.10.0-alpha05 | 多平台版本 |
 | 导航 | `org.jetbrains.androidx.navigation:navigation-compose` | 2.9.2 | KMP |
-| DI | Koin | 4.2.0 | M0 已引入，M1 启用 |
+| DI | Koin | 4.2.0 | M0 引入，M1 启用 |
 | 协程 | kotlinx-coroutines | 1.10.2 | |
 | 序列化 | kotlinx-serialization-json | 1.10.0 | |
 | 图片 | Coil 3 | 3.0.4 | KMP |
-| 持久化 | Room KMP（计划） | 2.7+ | M1 引入 |
+| 持久化 | Room KMP | 2.7.1 | M1 落地，KSP 2.3.7 |
+| SQLite | SQLite Bundled | 2.5.0 | Room 底层引擎 |
 | 网络 | Ktor Client（计划） | 3.4+ | M6 引入 |
-| 压缩包 | okio + 自实现 ZIP（计划） | — | M1 引入 |
+| 压缩包 | okio + 自实现 ZIP | — | M1 落地 |
 | EPUB | 自实现轻量解析（计划） | — | M1 引入 |
 | AGP | Android Gradle Plugin | 8.11.2 | compileSdk 36 |
 
@@ -49,7 +50,10 @@ composeApp/src/
 ├─ commonMain/kotlin/app/reader/
 │  ├─ MangaReaderApp.kt           # Compose 根入口（主题 + 导航宿主）
 │  ├─ core/                       # 通用工具 / 平台 expect
-│  │   └─ Platform.kt             # expect Platform / currentPlatform()
+│  │   ├─ Platform.kt             # expect Platform / currentPlatform()
+│  │   ├─ DocumentPicker.kt       # expect 文件选择器（单文件 + 多文件）
+│  │   ├─ FileVault.kt            # expect 文件存储
+│  │   └─ PdfRenderer.kt          # expect PDF 渲染
 │  ├─ designsystem/               # 主题、色板、字体、组件库
 │  │   ├─ Theme.kt
 │  │   ├─ Color.kt
@@ -57,22 +61,48 @@ composeApp/src/
 │  ├─ navigation/                 # NavHost、路由、底栏
 │  │   ├─ Routes.kt
 │  │   └─ RootNav.kt
-│  ├─ data/                       # （M1+）db / repository / source / pdf / importer
-│  ├─ domain/                     # （M1+）model / usecase
+│  ├─ data/
+│  │   ├─ db/
+│  │   │   ├─ ReaderDatabase.kt   # Room 数据库定义
+│  │   │   ├─ DatabaseBuilder.kt  # expect 数据库构建器
+│  │   │   ├─ dao/                # BookDao, ChapterDao, ProgressDao, BookmarkDao, ReadingHistoryDao
+│  │   │   └─ entity/             # BookEntity, ChapterEntity, ProgressEntity, BookmarkEntity, ReadingHistoryEntity
+│  │   ├─ importer/               # 导入流水线
+│  │   │   ├─ BookImporter.kt     # 统一接口 + ImportResult
+│  │   │   ├─ ImportOrchestrator.kt # 编排器（单文件 + 批量图片）
+│  │   │   ├─ PdfImporter.kt
+│  │   │   ├─ CbzImporter.kt
+│  │   │   ├─ ImageFolderImporter.kt # 单图 + 多图批量导入
+│  │   │   ├─ TxtImporter.kt
+│  │   │   └─ BitmapEncoder.kt    # expect 位图编码
+│  │   └─ repository/
+│  │       └─ BookRepository.kt
+│  ├─ di/                         # Koin 模块
+│  │   ├─ AppModule.kt
+│  │   ├─ DatabaseModule.kt
+│  │   ├─ ImportModule.kt
+│  │   ├─ RepositoryModule.kt
+│  │   └─ ViewModelModule.kt
+│  ├─ domain/
+│  │   └─ model/                  # Book, BookType, Chapter, ReadingProgress
 │  └─ feature/
-│      ├─ library/                # 书架（M1）
+│      ├─ library/                # 书架
+│      │   ├─ LibraryScreen.kt    # FAB 菜单（导入文件 / 导入图片文件夹）
+│      │   ├─ LibraryViewModel.kt
+│      │   └─ component/BookCoverCard.kt
 │      ├─ history/                # 历史
 │      ├─ settings/               # 设置
-│      ├─ importer/               # 导入向导（M1）
 │      └─ reader/
 │         ├─ manga/               # 漫画阅读器（M2/M3）
 │         └─ novel/               # 小说阅读器（M4）
 ├─ androidMain/kotlin/app/reader/
 │  ├─ MainActivity.kt
-│  └─ core/Platform.android.kt
+│  └─ core/                       # Platform, DocumentPicker, FileVault, PdfRenderer actual
+│  └─ data/                       # DatabaseBuilder, BitmapEncoder, CbzImporter, ImportOrchestrator actual
 └─ iosMain/kotlin/app/reader/
    ├─ MainViewController.kt
-   └─ core/Platform.ios.kt
+   └─ core/                       # Platform, DocumentPicker, FileVault, PdfRenderer actual
+   └─ data/                       # DatabaseBuilder, BitmapEncoder, CbzImporter, ImportOrchestrator actual
 ```
 
 依赖方向：`feature → domain → data → core/designsystem`；`navigation` 仅依赖 `feature` 的公开屏幕。所有平台特定代码经由 `expect/actual` 注入，避免在 `feature` 层直接依赖平台 API。
@@ -92,43 +122,47 @@ flowchart LR
 
 ## 4. 关键抽象与 expect/actual 清单
 
-当前（M0）：
+当前（M0–M1）：
 
 | 抽象 | 位置 | iOS 实现 | Android 实现 |
 |---|---|---|---|
 | `Platform` / `currentPlatform()` | `core/Platform.kt` | UIDevice systemVersion | Build.VERSION.SDK_INT |
+| `PdfPageRenderer` | `core/PdfRenderer.kt` | `PDFKit` | `android.graphics.pdf.PdfRenderer` |
+| `rememberDocumentPickerLauncher` | `core/DocumentPicker.kt` | `UIDocumentPickerViewController` (单选) | SAF `OpenDocument` |
+| `rememberMultiDocumentPickerLauncher` | `core/DocumentPicker.kt` | `UIDocumentPickerViewController` (多选) | SAF `OpenMultipleDocuments` |
+| `FileVault` | `core/FileVault.kt` | `NSFileManager` Documents | `Context.filesDir` |
+| `DatabaseBuilder` | `data/db/DatabaseBuilder.kt` | Room + SQLite Bundled | Room + SQLite Bundled |
+| `BitmapEncoder` | `data/importer/BitmapEncoder.kt` | CoreGraphics | Android Bitmap |
+| `currentTimeMillis()` | `data/importer/ImportOrchestrator.kt` | `NSDate` | `System.currentTimeMillis()` |
 
-计划新增（M1+）：
+计划新增（M2+）：
 
 | 抽象 | 计划里程碑 | iOS | Android |
 |---|---|---|---|
-| `PdfPageRenderer` | M1 | `PDFKit` | `android.graphics.pdf.PdfRenderer` |
-| `pickDocument(types, callback)` | M1 | `UIDocumentPickerViewController` | SAF `OpenDocument` |
-| `FileVault` | M1 | `NSFileManager` Documents | `Context.filesDir` |
 | `ScreenBrightness` | M5 | `UIScreen.brightness` | Window attributes |
 | `Haptics` | M5 | `UIImpactFeedbackGenerator` | `Vibrator` |
 | `VideoEngine` | M8 | `AVPlayer` | ExoPlayer |
 
-## 5. 数据库 Schema 概览（计划，M1 落地）
+## 5. 数据库 Schema 概览（M1 落地）
 
-预留实体：
+实体（Room KMP，`ReaderDatabase`）：
 
-- `BookEntity(id, title, author?, coverUri?, kind: MANGA/NOVEL, sourceId, sourceItemId, addedAt, lastOpenedAt?)`
-- `ChapterEntity(id, bookId, index, title, length?)`
-- `ProgressEntity(bookId, chapterId, position, scale?, mode?, updatedAt)` — `position` 漫画存页码，小说存字符偏移
-- `BookmarkEntity(id, bookId, chapterId, position, note?, createdAt)`
-- `ReadingHistoryEntity(bookId, openedAt, durationMs)`
+- `BookEntity(id: String PK, title, type, coverPath?, filePath, totalPages, addedAt, lastReadAt)`
+- `ChapterEntity(id: String PK, bookId FK→books CASCADE, title, index, filePath, pageCount)` — 索引 bookId
+- `ProgressEntity(bookId: String PK FK→books CASCADE, chapterId?, currentPage, totalPages, lastReadAt)` — 索引 bookId
+- `BookmarkEntity(id: Long PK auto, bookId FK→books CASCADE, chapterId?, page, note, createdAt)` — 索引 bookId
+- `ReadingHistoryEntity(id: Long PK auto, bookId FK→books CASCADE, startPage, endPage, startedAt, endedAt)` — 索引 bookId
 
 迁移记录：
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
-| — | — | M1 写入首版 |
+| 1 | 2026-04-30 | M1 首版：5 张表 |
 
 ## 6. 路线图与状态
 
 - [x] **M0 基础架构** · 2026-04-30 · 模块/主题/三标签底栏/导航跑通；空书架可见
-- [ ] **M1 本地导入 + 书架** · 引入 Room/Koin DI、`pickDocument`/`PdfPageRenderer` expect、PDF/CBZ/图片夹/TXT/EPUB 导入流水线、封面网格点开占位阅读器
+- [x] **M1 本地导入 + 书架** · 2026-04-30 · Room/Koin DI、DocumentPicker/PdfPageRenderer/FileVault expect、PDF/CBZ/图片/TXT 导入流水线、多图片批量导入、封面网格、FAB 菜单（导入文件 / 导入图片文件夹）
 - [ ] **M2 漫画阅读器 v1** · LTR/RTL 横翻、双指缩放、沉浸式、单击切 chrome、进度持久化
 - [ ] **M3 漫画阅读器 v2** · 韩漫竖滚、双页平铺自动切页（全局开关 + 单本覆盖）、阅读模式记忆
 - [ ] **M4 小说阅读器** · 实时分页、字号 12–28、主题（米黄/夜间/OLED/护眼绿）、行距、章节衔接、字数百分比进度
@@ -160,6 +194,10 @@ flowchart LR
 | 2026-04-30 | 持久化推迟到 M1 | M0 没有数据需要存，避免引入 KSP/Room 复杂性 |
 | 2026-04-30 | EPUB 自实现 | 避免引入大型 Java-only 库（如 epublib），保持 commonMain 纯净 |
 | 2026-04-30 | 包名根迁移到 `app.reader` | 摆脱模板默认 `org.example.project`，与项目主题一致 |
+| 2026-04-30 | Room KMP 2.7.1 + SQLite Bundled 2.5.0 | KMP 官方持久化方案，SQLite Bundled 避免平台 SQLite 版本差异 |
+| 2026-04-30 | 导入流水线 BookImporter 接口 + ImportOrchestrator 编排 | 各格式独立实现，编排器统一入口，便于扩展新格式 |
+| 2026-04-30 | 多图片批量导入使用 `rememberMultiDocumentPickerLauncher` | 漫画常以文件夹形式存储，需支持多选图片合并为一本；Android 用 `OpenMultipleDocuments`，iOS 用 `allowsMultipleSelection = true` |
+| 2026-04-30 | FAB 改为 DropdownMenu 选择菜单 | 区分「导入文件」（单文件）和「导入图片文件夹」（多图片），避免混淆 |
 
 ## 9. 维护约定
 

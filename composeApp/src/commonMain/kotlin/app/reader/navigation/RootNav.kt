@@ -27,9 +27,11 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import app.reader.feature.history.HistoryScreen
 import app.reader.feature.library.LibraryScreen
+import app.reader.feature.library.LibraryViewModel
 import app.reader.feature.reader.manga.MangaReaderScreen
 import app.reader.feature.reader.novel.NovelReaderScreen
 import app.reader.feature.settings.SettingsScreen
+import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 fun RootNav(navController: NavHostController = rememberNavController()) {
@@ -110,7 +112,9 @@ private fun ReaderNavHost(
         },
     ) {
         composable<LibraryRoute> {
+            val viewModel = koinViewModel<LibraryViewModel>()
             LibraryScreen(
+                viewModel = viewModel,
                 onOpenManga = { id -> navController.navigate(MangaReaderRoute(id)) },
                 onOpenNovel = { id -> navController.navigate(NovelReaderRoute(id)) },
             )
