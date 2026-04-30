@@ -8,21 +8,29 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
+import kotlin.reflect.KClass
+import kotlinx.serialization.Serializable
 
-object Routes {
-    const val LIBRARY = "library"
-    const val HISTORY = "history"
-    const val SETTINGS = "settings"
+sealed interface ReaderRoute
 
-    const val READER_MANGA = "reader/manga/{bookId}"
-    const val READER_NOVEL = "reader/novel/{bookId}"
+@Serializable
+data object LibraryRoute : ReaderRoute
 
-    fun mangaReader(bookId: String) = "reader/manga/$bookId"
-    fun novelReader(bookId: String) = "reader/novel/$bookId"
-}
+@Serializable
+data object HistoryRoute : ReaderRoute
+
+@Serializable
+data object SettingsRoute : ReaderRoute
+
+@Serializable
+data class MangaReaderRoute(val bookId: String) : ReaderRoute
+
+@Serializable
+data class NovelReaderRoute(val bookId: String) : ReaderRoute
 
 data class TopLevelDestination(
-    val route: String,
+    val routeClass: KClass<out ReaderRoute>,
+    val route: ReaderRoute,
     val label: String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
@@ -30,19 +38,22 @@ data class TopLevelDestination(
 
 val topLevelDestinations: List<TopLevelDestination> = listOf(
     TopLevelDestination(
-        route = Routes.LIBRARY,
+        routeClass = LibraryRoute::class,
+        route = LibraryRoute,
         label = "书架",
         selectedIcon = Icons.Rounded.AutoStories,
         unselectedIcon = Icons.Outlined.AutoStories,
     ),
     TopLevelDestination(
-        route = Routes.HISTORY,
+        routeClass = HistoryRoute::class,
+        route = HistoryRoute,
         label = "历史",
         selectedIcon = Icons.Rounded.History,
         unselectedIcon = Icons.Outlined.History,
     ),
     TopLevelDestination(
-        route = Routes.SETTINGS,
+        routeClass = SettingsRoute::class,
+        route = SettingsRoute,
         label = "设置",
         selectedIcon = Icons.Rounded.Settings,
         unselectedIcon = Icons.Outlined.Settings,

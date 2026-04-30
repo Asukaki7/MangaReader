@@ -1,11 +1,9 @@
 package app.reader.navigation
 
-import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideIntoContainer
-import androidx.compose.animation.slideOutOfContainer
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
@@ -15,8 +13,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavDestination
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -24,6 +24,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import app.reader.feature.history.HistoryScreen
 import app.reader.feature.library.LibraryScreen
 import app.reader.feature.reader.manga.MangaReaderScreen
@@ -33,16 +34,18 @@ import app.reader.feature.settings.SettingsScreen
 @Composable
 fun RootNav(navController: NavHostController = rememberNavController()) {
     val currentEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = currentEntry?.destination?.route
-    val showBottomBar = currentRoute in topLevelDestinations.map { it.route }
+    val destination = currentEntry?.destination
+    val showBottomBar = remember(destination) {
+        destination?.let { d -> topLevelDestinations.any { d.matches(it) } } == true
+    }
 
     Scaffold(
         bottomBar = {
             if (showBottomBar) {
                 ReaderBottomBar(
-                    currentEntry = currentEntry,
-                    onNavigate = { destination ->
-                        navController.navigate(destination.route) {
+                    currentDestination = destination,
+                    onNavigate = { dest ->
+                        navController.navigate(dest.route) {
                             popUpTo(navController.graph.findStartDestination().id) {
                                 saveState = true
                             }
@@ -61,14 +64,17 @@ fun RootNav(navController: NavHostController = rememberNavController()) {
     }
 }
 
+private fun NavDestination.matches(destination: TopLevelDestination): Boolean =
+    hierarchy.any { it.hasRoute(destination.routeClass) }
+
 @Composable
 private fun ReaderBottomBar(
-    currentEntry: NavBackStackEntry?,
+    currentDestination: NavDestination?,
     onNavigate: (TopLevelDestination) -> Unit,
 ) {
     NavigationBar {
         topLevelDestinations.forEach { destination ->
-            val selected = currentEntry?.destination?.hierarchy?.any { it.route == destination.route } == true
+            val selected = currentDestination?.matches(destination) == true
             NavigationBarItem(
                 selected = selected,
                 onClick = { onNavigate(destination) },
@@ -92,38 +98,32 @@ private fun ReaderNavHost(
 ) {
     NavHost(
         navController = navController,
-        startDestination = Routes.LIBRARY,
-        modifier = Modifier.padding(padding),
+        startDestination = LibraryRoute,
+        modifier = Modifier.padding(bottom = padding.calculateBottomPadding()),
         enterTransition = {
-            slideIntoContainer(
-                AnimatedContentTransitionScope.SlideDirection.Start,
-                animationSpec = tween(280),
-            ) + fadeIn(tween(280))
+            slideIntoContainer(SlideDirection.Start, animationSpec = tween(280)) + fadeIn(tween(280))
         },
         exitTransition = { fadeOut(tween(180)) },
         popEnterTransition = { fadeIn(tween(220)) },
         popExitTransition = {
-            slideOutOfContainer(
-                AnimatedContentTransitionScope.SlideDirection.End,
-                animationSpec = tween(280),
-            ) + fadeOut(tween(220))
+            slideOutOfContainer(SlideDirection.End, animationSpec = tween(280)) + fadeOut(tween(220))
         },
     ) {
-        composable(Routes.LIBRARY) {
+        composable<LibraryRoute> {
             LibraryScreen(
-                onOpenManga = { id -> navController.navigate(Routes.mangaReader(id)) },
-                onOpenNovel = { id -> navController.navigate(Routes.novelReader(id)) },
+                onOpenManga = { id -> navController.navigate(MangaReaderRoute(id)) },
+                onOpenNovel = { id -> navController.navigate(NovelReaderRoute(id)) },
             )
         }
-        composable(Routes.HISTORY) { HistoryScreen() }
-        composable(Routes.SETTINGS) { SettingsScreen() }
-        composable(Routes.READER_MANGA) { entry ->
-            val bookId = entry.arguments?.getString("bookId").orEmpty()
-            MangaReaderScreen(bookId = bookId, onClose = { navController.popBackStack() })
+        composable<HistoryRoute> { HistoryScreen() }
+        composable<SettingsRoute> { SettingsScreen() }
+        composable<MangaReaderRoute> { entry ->
+            val route: MangaReaderRoute = entry.toRoute()
+            MangaReaderScreen(bookId = route.bookId, onClose = { navController.popBackStack() })
         }
-        composable(Routes.READER_NOVEL) { entry ->
-            val bookId = entry.arguments?.getString("bookId").orEmpty()
-            NovelReaderScreen(bookId = bookId, onClose = { navController.popBackStack() })
+        composable<NovelReaderRoute> { entry ->
+            val route: NovelReaderRoute = entry.toRoute()
+            NovelReaderScreen(bookId = route.bookId, onClose = { navController.popBackStack() })
         }
     }
 }
