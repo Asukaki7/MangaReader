@@ -1,0 +1,57 @@
+package app.reader.feature.settings
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import app.reader.core.currentPlatform
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen() {
+    val platform = remember { currentPlatform() }
+    Scaffold(
+        topBar = { TopAppBar(title = { Text("设置") }) },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            ListItem(
+                headlineContent = { Text("阅读偏好") },
+                supportingContent = { Text("漫画方向、小说字号、主题（M2/M4 启用）") },
+            )
+            HorizontalDivider()
+            ListItem(
+                headlineContent = { Text("数据源") },
+                supportingContent = { Text("本地、远程刮削（M6 启用）") },
+            )
+            HorizontalDivider()
+            ListItem(
+                headlineContent = { Text("关于") },
+                supportingContent = { Text("Reader · ${platform.name}") },
+            )
+            HorizontalDivider()
+            Text(
+                text = "M0 基础架构已就绪",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(16.dp),
+            )
+        }
+    }
+}
