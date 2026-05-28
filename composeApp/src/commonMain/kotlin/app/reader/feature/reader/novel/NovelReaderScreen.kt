@@ -46,6 +46,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -61,9 +62,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.reader.core.ReaderDeviceEffect
+import app.reader.core.ReaderHapticType
+import app.reader.core.rememberReaderDeviceController
 import app.reader.data.repository.NovelReaderPreferences
 import app.reader.domain.model.NovelReaderTheme
 import app.reader.domain.model.label
+import app.reader.feature.reader.component.ReadingDeviceControls
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -85,6 +90,16 @@ fun NovelReaderScreen(
     var settingsVisible by remember { mutableStateOf(false) }
     var currentChapterTitle by remember { mutableStateOf("") }
     var percentText by remember { mutableStateOf("0%") }
+    val deviceController = rememberReaderDeviceController()
+    var keepScreenOn by rememberSaveable { mutableStateOf(true) }
+    var brightnessOverrideEnabled by rememberSaveable { mutableStateOf(false) }
+    var brightness by rememberSaveable { mutableStateOf(0.75f) }
+
+    ReaderDeviceEffect(
+        controller = deviceController,
+        keepScreenOn = keepScreenOn,
+        brightnessOverride = if (brightnessOverrideEnabled) brightness else null,
+    )
 
     DisposableEffect(viewModel) {
         onDispose { viewModel.flushProgress() }
@@ -126,6 +141,10 @@ fun NovelReaderScreen(
                     onTap = { chromeVisible = !chromeVisible },
                     onPageCountChanged = viewModel::onPageCountChanged,
                     onPageChanged = { page, offset -> viewModel.onPageChanged(page, offset) },
+                    onUserPageChanged = { page, offset ->
+                        deviceController.performHaptic(ReaderHapticType.LIGHT)
+                        viewModel.onPageChanged(page, offset)
+                    },
                     onReadingMetaChanged = { chapterTitle, percent ->
                         currentChapterTitle = chapterTitle
                         percentText = percent
@@ -141,7 +160,10 @@ fun NovelReaderScreen(
             isBookmarked = state.isCurrentPageBookmarked,
             palette = palette,
             onBack = { viewModel.closeReader(onClose) },
-            onToggleBookmark = viewModel::toggleBookmark,
+            onToggleBookmark = {
+                deviceController.performHaptic(ReaderHapticType.MEDIUM)
+                viewModel.toggleBookmark()
+            },
         )
 
         NovelBottomBar(
@@ -152,6 +174,9 @@ fun NovelReaderScreen(
             percentText = percentText,
             preferences = state.preferences,
             palette = palette,
+            keepScreenOn = keepScreenOn,
+            brightnessOverrideEnabled = brightnessOverrideEnabled,
+            brightness = brightness,
             onToggleSettings = { settingsVisible = !settingsVisible },
             onPageSlide = viewModel::onPageChanged,
             onIncreaseFontSize = viewModel::increaseFontSize,
@@ -159,6 +184,12 @@ fun NovelReaderScreen(
             onIncreaseLineHeight = viewModel::increaseLineHeight,
             onDecreaseLineHeight = viewModel::decreaseLineHeight,
             onSelectTheme = viewModel::setTheme,
+            onKeepScreenOnChange = { keepScreenOn = it },
+            onBrightnessOverrideEnabledChange = { brightnessOverrideEnabled = it },
+            onBrightnessChange = {
+                brightness = it
+                brightnessOverrideEnabled = true
+            },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
@@ -179,6 +210,7 @@ private fun NovelPagedContent(
     onTap: () -> Unit,
     onPageCountChanged: (Int) -> Unit,
     onPageChanged: (Int, Int) -> Unit,
+    onUserPageChanged: (Int, Int) -> Unit,
     onReadingMetaChanged: (String, String) -> Unit,
 ) {
     val textStyle = TextStyle(
@@ -261,7 +293,7 @@ private fun NovelPagedContent(
                 .distinctUntilChanged()
                 .drop(1)
                 .collectLatest { page ->
-                    onPageChanged(page, pages.getOrNull(page)?.start ?: 0)
+                    onUserPageChanged(page, pages.getOrNull(page)?.start ?: 0)
                 }
         }
 
@@ -352,6 +384,9 @@ private fun NovelBottomBar(
     percentText: String,
     preferences: NovelReaderPreferences,
     palette: NovelPalette,
+    keepScreenOn: Boolean,
+    brightnessOverrideEnabled: Boolean,
+    brightness: Float,
     onToggleSettings: () -> Unit,
     onPageSlide: (Int) -> Unit,
     onIncreaseFontSize: () -> Unit,
@@ -359,6 +394,9 @@ private fun NovelBottomBar(
     onIncreaseLineHeight: () -> Unit,
     onDecreaseLineHeight: () -> Unit,
     onSelectTheme: (NovelReaderTheme) -> Unit,
+    onKeepScreenOnChange: (Boolean) -> Unit,
+    onBrightnessOverrideEnabledChange: (Boolean) -> Unit,
+    onBrightnessChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val safeTotalPages = totalPages.coerceAtLeast(1)
@@ -424,6 +462,12 @@ private fun NovelBottomBar(
                     onIncreaseLineHeight = onIncreaseLineHeight,
                     onDecreaseLineHeight = onDecreaseLineHeight,
                     onSelectTheme = onSelectTheme,
+                    keepScreenOn = keepScreenOn,
+                    brightnessOverrideEnabled = brightnessOverrideEnabled,
+                    brightness = brightness,
+                    onKeepScreenOnChange = onKeepScreenOnChange,
+                    onBrightnessOverrideEnabledChange = onBrightnessOverrideEnabledChange,
+                    onBrightnessChange = onBrightnessChange,
                 )
             }
         }
@@ -439,8 +483,23 @@ private fun NovelReaderSettingsPanel(
     onIncreaseLineHeight: () -> Unit,
     onDecreaseLineHeight: () -> Unit,
     onSelectTheme: (NovelReaderTheme) -> Unit,
+    keepScreenOn: Boolean,
+    brightnessOverrideEnabled: Boolean,
+    brightness: Float,
+    onKeepScreenOnChange: (Boolean) -> Unit,
+    onBrightnessOverrideEnabledChange: (Boolean) -> Unit,
+    onBrightnessChange: (Float) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ReadingDeviceControls(
+            keepScreenOn = keepScreenOn,
+            brightnessOverrideEnabled = brightnessOverrideEnabled,
+            brightness = brightness,
+            contentColor = palette.chromeContent,
+            onKeepScreenOnChange = onKeepScreenOnChange,
+            onBrightnessOverrideEnabledChange = onBrightnessOverrideEnabledChange,
+            onBrightnessChange = onBrightnessChange,
+        )
         ReaderSettingStepper(
             title = "字号",
             value = "${preferences.fontSizeSp}sp",

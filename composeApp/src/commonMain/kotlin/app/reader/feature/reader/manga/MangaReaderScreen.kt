@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -35,6 +36,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
+import app.reader.core.ReaderDeviceEffect
+import app.reader.core.ReaderHapticType
+import app.reader.core.rememberReaderDeviceController
 import app.reader.domain.model.MangaReadingMode
 import app.reader.feature.reader.manga.component.ReaderBottomBar
 import app.reader.feature.reader.manga.component.ReaderTopBar
@@ -54,6 +58,16 @@ fun MangaReaderScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val savedPage by viewModel.savedPage.collectAsState()
+    val deviceController = rememberReaderDeviceController()
+    var keepScreenOn by rememberSaveable { mutableStateOf(true) }
+    var brightnessOverrideEnabled by rememberSaveable { mutableStateOf(false) }
+    var brightness by rememberSaveable { mutableStateOf(0.75f) }
+
+    ReaderDeviceEffect(
+        controller = deviceController,
+        keepScreenOn = keepScreenOn,
+        brightnessOverride = if (brightnessOverrideEnabled) brightness else null,
+    )
 
     DisposableEffect(viewModel) {
         onDispose { viewModel.flushProgress() }
@@ -74,21 +88,29 @@ fun MangaReaderScreen(
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
+        val onReaderPageChanged: (Int) -> Unit = { page ->
+            deviceController.performHaptic(ReaderHapticType.LIGHT)
+            viewModel.onPageChanged(page)
+        }
+
         when (state.readingMode) {
             MangaReadingMode.HORIZONTAL -> HorizontalPageReader(
                 viewModel = viewModel,
                 state = state,
                 savedPage = savedPage,
+                onPageChanged = onReaderPageChanged,
             )
             MangaReadingMode.VERTICAL -> VerticalScrollReader(
                 viewModel = viewModel,
                 state = state,
                 savedPage = savedPage,
+                onPageChanged = onReaderPageChanged,
             )
             MangaReadingMode.DOUBLE_PAGE -> DoublePageReader(
                 viewModel = viewModel,
                 state = state,
                 savedPage = savedPage,
+                onPageChanged = onReaderPageChanged,
             )
         }
 
@@ -102,7 +124,10 @@ fun MangaReaderScreen(
             hasBookModeOverride = state.hasBookModeOverride,
             isBookmarked = state.isCurrentPageBookmarked,
             onBack = { viewModel.closeReader(onClose) },
-            onToggleBookmark = { viewModel.toggleBookmark() },
+            onToggleBookmark = {
+                deviceController.performHaptic(ReaderHapticType.MEDIUM)
+                viewModel.toggleBookmark()
+            },
             onToggleDirection = { viewModel.toggleDirection() },
             onSelectReadingMode = { viewModel.selectReadingMode(it) },
             onUseDefaultReadingMode = { viewModel.useDefaultReadingMode() },
@@ -114,8 +139,17 @@ fun MangaReaderScreen(
                 visible = state.isChromeVisible,
                 currentPage = state.currentPage,
                 totalPages = state.totalPages,
+                keepScreenOn = keepScreenOn,
+                brightnessOverrideEnabled = brightnessOverrideEnabled,
+                brightness = brightness,
                 onPageSlide = { page ->
                     viewModel.onPageChanged(page)
+                },
+                onKeepScreenOnChange = { keepScreenOn = it },
+                onBrightnessOverrideEnabledChange = { brightnessOverrideEnabled = it },
+                onBrightnessChange = {
+                    brightness = it
+                    brightnessOverrideEnabled = true
                 },
             )
         }
@@ -135,6 +169,7 @@ private fun HorizontalPageReader(
     viewModel: MangaReaderViewModel,
     state: MangaReaderUiState,
     savedPage: Int,
+    onPageChanged: (Int) -> Unit,
 ) {
     val initialPage = savedPage.coerceIn(0, (state.totalPages - 1).coerceAtLeast(0))
     val pagerState = rememberPagerState(initialPage = initialPage) { state.totalPages }
@@ -153,7 +188,7 @@ private fun HorizontalPageReader(
         snapshotFlow { pagerState.settledPage }
             .distinctUntilChanged()
             .drop(1)
-            .collectLatest { page -> viewModel.onPageChanged(page) }
+            .collectLatest { page -> onPageChanged(page) }
     }
 
     // Slider 拖动时同步 Pager
@@ -187,6 +222,7 @@ private fun VerticalScrollReader(
     viewModel: MangaReaderViewModel,
     state: MangaReaderUiState,
     savedPage: Int,
+    onPageChanged: (Int) -> Unit,
 ) {
     val initialPage = savedPage.coerceIn(0, (state.totalPages - 1).coerceAtLeast(0))
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialPage)
@@ -196,7 +232,7 @@ private fun VerticalScrollReader(
         snapshotFlow { listState.firstVisibleItemIndex }
             .distinctUntilChanged()
             .drop(1)
-            .collectLatest { page -> viewModel.onPageChanged(page) }
+            .collectLatest { page -> onPageChanged(page) }
     }
 
     LaunchedEffect(state.currentPage) {
@@ -238,6 +274,7 @@ private fun DoublePageReader(
     viewModel: MangaReaderViewModel,
     state: MangaReaderUiState,
     savedPage: Int,
+    onPageChanged: (Int) -> Unit,
 ) {
     val spreadCount = ((state.totalPages + 1) / 2).coerceAtLeast(1)
     val initialSpread = (savedPage.coerceIn(0, (state.totalPages - 1).coerceAtLeast(0)) / 2)
@@ -256,7 +293,7 @@ private fun DoublePageReader(
         snapshotFlow { pagerState.settledPage }
             .distinctUntilChanged()
             .drop(1)
-            .collectLatest { spread -> viewModel.onPageChanged(spread * 2) }
+            .collectLatest { spread -> onPageChanged(spread * 2) }
     }
 
     LaunchedEffect(state.currentPage) {

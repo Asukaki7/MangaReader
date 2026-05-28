@@ -3,7 +3,7 @@
 > 本文件是项目的「架构北极星」。当上下文打满或新成员（含 AI Agent）介入时，先读这里。
 > 任何 PR 涉及【新增模块 / 新增 expect / 改变路由 / 改变表结构 / 引入新依赖】必须同步更新对应小节。
 
-最近更新：M5 进行中（阅读历史列表 / 书签切换 / 最近阅读排序 / 书架进度同步）
+最近更新：M5 进行中（历史 / 书签 / 阅读器常亮与亮度 / Haptics）
 
 ---
 
@@ -54,7 +54,8 @@ composeApp/src/
 │  │   ├─ DocumentPicker.kt       # expect 文件选择器（单文件 + 多文件）
 │  │   ├─ FileVault.kt            # expect 文件存储
 │  │   ├─ PdfRenderer.kt          # expect PDF 渲染
-│  │   └─ NovelTextDecoder.kt     # expect TXT 编码探测与解码
+│  │   ├─ NovelTextDecoder.kt     # expect TXT 编码探测与解码
+│  │   └─ ReaderDeviceController.kt # expect 阅读器常亮/亮度/Haptics
 │  ├─ designsystem/               # 主题、色板、字体、组件库
 │  │   ├─ Theme.kt
 │  │   ├─ Color.kt
@@ -101,6 +102,8 @@ composeApp/src/
 │      │   ├─ SettingsScreen.kt    # 全局阅读偏好入口
 │      │   └─ SettingsViewModel.kt # 漫画/小说默认阅读偏好持久化
 │      └─ reader/
+│         ├─ component/
+│         │   └─ ReadingDeviceControls.kt # 常亮与亮度控制
 │         ├─ manga/               # 漫画阅读器（M2/M3）
 │         │   ├─ MangaReaderScreen.kt    # 横翻 / 韩漫竖滚 / 双页平铺 + 沉浸式阅读
 │         │   ├─ MangaReaderViewModel.kt # 页面加载 / 进度持久化 / PDF 渲染 / 模式偏好
@@ -149,14 +152,13 @@ flowchart LR
 | `DatabaseBuilder` | `data/db/DatabaseBuilder.kt` | Room + SQLite Bundled | Room + SQLite Bundled |
 | `BitmapEncoder` | `data/importer/BitmapEncoder.kt` | CoreGraphics | Android Bitmap |
 | `decodeNovelText` | `core/NovelTextDecoder.kt` | `NSString` UTF/GB18030 解码 | JVM Charset UTF/GB18030 解码 |
+| `ReaderDeviceController` | `core/ReaderDeviceController.kt` | `UIScreen` / `UIApplication` / `UIImpactFeedbackGenerator` | Window flags/attributes + View haptics |
 | `currentTimeMillis()` | `data/importer/ImportOrchestrator.kt` | `NSDate` | `System.currentTimeMillis()` |
 
 计划新增（M2+）：
 
 | 抽象 | 计划里程碑 | iOS | Android |
 |---|---|---|---|
-| `ScreenBrightness` | M5 | `UIScreen.brightness` | Window attributes |
-| `Haptics` | M5 | `UIImpactFeedbackGenerator` | `Vibrator` |
 | `VideoEngine` | M8 | `AVPlayer` | ExoPlayer |
 
 ## 5. 数据库 Schema 概览（M1 落地）
@@ -182,7 +184,7 @@ flowchart LR
 - [x] **M2 漫画阅读器 v1** · 2026-04-30 · HorizontalPager + reverseLayout RTL、ZoomableImage 双指缩放/双击、ReaderChrome 顶底栏 AnimatedVisibility、进度防抖持久化、PDF 按需渲染
 - [x] **M3 漫画阅读器 v2** · 2026-05-18 · 韩漫 LazyColumn 竖滚、双页 spread pager 自动两页切换、设置页全局默认模式、阅读器内单本模式覆盖、FileVault JSON 偏好持久化
 - [x] **M4 小说阅读器** · 2026-05-28 · TXT 正文加载、UTF-8/UTF-16/GB18030 编码兼容、按视口实时分页、字号 12–28、行距调节、米黄/夜间/OLED/护眼绿主题、章节标题识别与连续分页、字数百分比进度、进度防抖持久化
-- [ ] **M5 体验完善** · 2026-05-28 进行中 · 已完成历史列表、30 分钟阅读会话合并、漫画/小说书签切换、最近阅读排序、书架进度同步；待屏幕亮度/常亮、Haptics、错误恢复
+- [ ] **M5 体验完善** · 2026-05-28 进行中 · 已完成历史列表、30 分钟阅读会话合并、漫画/小说书签切换、最近阅读排序、书架进度同步、阅读器常亮、自定义亮度、翻页轻触感与书签中触感；待错误恢复
 - [ ] **M6 Source 插件化** · `MangaSource/NovelSource` 注册中心 + 「发现」Tab + Mock 源
 - [ ] **M7 真实站点接入** · 待用户提供清单
 - [ ] **（远期）M8 视频/动漫播放** · `expect VideoEngine`
@@ -228,6 +230,7 @@ flowchart LR
 | 2026-05-28 | M5 阅读历史按 30 分钟合并为一次会话 | 历史的核心语义是“连续阅读行为”而不是每次翻页；合并窗口可减少噪音，同时保留 startPage/endPage |
 | 2026-05-28 | M5 书架进度使用进入书架时的 progress 快照 | 避免阅读器内每次进度 upsert 都通过全量 `progress` Flow 触发书架列表重算；书架重新进入时读取最新进度即可 |
 | 2026-05-28 | M5 阅读器退出前 flush 未落库进度 | 翻页保存有 500ms debounce，返回或页面销毁前需要立即落库，避免快速退出丢失历史和进度 |
+| 2026-05-28 | M5 阅读器设备能力收敛为 `ReaderDeviceController` | 常亮、亮度和触感都依赖平台 UI API，用一个 expect/actual 控制器集中管理，避免 feature 层直接依赖 UIKit/Android Window |
 
 ## 9. 维护约定
 
@@ -237,7 +240,7 @@ flowchart LR
 4. **改路由** → 修改 §3 的目录树与 `app/reader/navigation/Routes.kt`；如有深链需在本节补充清单。
 5. **改 Schema** → 在 §5 更新实体清单，并在迁移表追加版本号。
 6. **更新本文件「最近更新」**（首行）以快速对齐当前阶段。
-7. **下一次内容更新评估** → M5 剩余的平台能力（屏幕亮度/常亮、Haptics）开始实现时必须更新 §4/§8；M5 完整收口时必须更新 §6。若只调整历史/书签 UI 文案或样式且不改变模块边界，可只在 commit 说明中记录。
+7. **下一次内容更新评估** → M5 错误恢复进入可用闭环时必须更新 §6/§8；M5 完整收口时必须把 §6 勾选完成。若只调整历史/书签/设备控制 UI 文案或样式且不改变模块边界，可只在 commit 说明中记录。
 
 ---
 

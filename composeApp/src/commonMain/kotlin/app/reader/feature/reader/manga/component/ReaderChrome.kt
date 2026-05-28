@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.reader.domain.model.MangaReadingMode
+import app.reader.feature.reader.component.ReadingDeviceControls
 
 private val ChromeBackground = Color.Black.copy(alpha = 0.6f)
 private const val CHROME_ANIM_DURATION = 220
@@ -157,7 +158,13 @@ fun ReaderBottomBar(
     visible: Boolean,
     currentPage: Int,
     totalPages: Int,
+    keepScreenOn: Boolean,
+    brightnessOverrideEnabled: Boolean,
+    brightness: Float,
     onPageSlide: (Int) -> Unit,
+    onKeepScreenOnChange: (Boolean) -> Unit,
+    onBrightnessOverrideEnabledChange: (Boolean) -> Unit,
+    onBrightnessChange: (Float) -> Unit,
 ) {
     AnimatedVisibility(
         visible = visible,
@@ -172,6 +179,15 @@ fun ReaderBottomBar(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
             Column {
+                ReadingDeviceControls(
+                    keepScreenOn = keepScreenOn,
+                    brightnessOverrideEnabled = brightnessOverrideEnabled,
+                    brightness = brightness,
+                    contentColor = Color.White,
+                    onKeepScreenOnChange = onKeepScreenOnChange,
+                    onBrightnessOverrideEnabledChange = onBrightnessOverrideEnabledChange,
+                    onBrightnessChange = onBrightnessChange,
+                )
                 if (totalPages > 1) {
                     Slider(
                         value = currentPage.toFloat(),
