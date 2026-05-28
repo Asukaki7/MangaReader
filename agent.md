@@ -3,7 +3,7 @@
 > 本文件是项目的「架构北极星」。当上下文打满或新成员（含 AI Agent）介入时，先读这里。
 > 任何 PR 涉及【新增模块 / 新增 expect / 改变路由 / 改变表结构 / 引入新依赖】必须同步更新对应小节。
 
-最近更新：M4 完成（TXT 小说阅读器：实时分页 / 字号与行距 / 主题 / 章节衔接 / 字数百分比进度 / 中文 TXT 编码兼容）
+最近更新：M5 进行中（阅读历史列表 / 书签切换 / 最近阅读排序 / 书架进度同步）
 
 ---
 
@@ -79,7 +79,8 @@ composeApp/src/
 │  │   └─ repository/
 │  │       ├─ BookRepository.kt
 │  │       ├─ MangaReaderPreferencesRepository.kt # 漫画阅读模式偏好
-│  │       └─ NovelReaderPreferencesRepository.kt # 小说排版偏好
+│  │       ├─ NovelReaderPreferencesRepository.kt # 小说排版偏好
+│  │       └─ ReadingExperienceRepository.kt # 历史与书签体验聚合
 │  ├─ di/                         # Koin 模块
 │  │   ├─ AppModule.kt
 │  │   ├─ DatabaseModule.kt
@@ -94,9 +95,11 @@ composeApp/src/
 │      │   ├─ LibraryViewModel.kt
 │      │   └─ component/BookCoverCard.kt
 │      ├─ history/                # 历史
+│      │   ├─ HistoryScreen.kt    # 最近阅读列表
+│      │   └─ HistoryViewModel.kt # 历史流与打开类型判断
 │      ├─ settings/               # 设置
 │      │   ├─ SettingsScreen.kt    # 全局阅读偏好入口
-│      │   └─ SettingsViewModel.kt # 漫画默认阅读模式持久化
+│      │   └─ SettingsViewModel.kt # 漫画/小说默认阅读偏好持久化
 │      └─ reader/
 │         ├─ manga/               # 漫画阅读器（M2/M3）
 │         │   ├─ MangaReaderScreen.kt    # 横翻 / 韩漫竖滚 / 双页平铺 + 沉浸式阅读
@@ -179,7 +182,7 @@ flowchart LR
 - [x] **M2 漫画阅读器 v1** · 2026-04-30 · HorizontalPager + reverseLayout RTL、ZoomableImage 双指缩放/双击、ReaderChrome 顶底栏 AnimatedVisibility、进度防抖持久化、PDF 按需渲染
 - [x] **M3 漫画阅读器 v2** · 2026-05-18 · 韩漫 LazyColumn 竖滚、双页 spread pager 自动两页切换、设置页全局默认模式、阅读器内单本模式覆盖、FileVault JSON 偏好持久化
 - [x] **M4 小说阅读器** · 2026-05-28 · TXT 正文加载、UTF-8/UTF-16/GB18030 编码兼容、按视口实时分页、字号 12–28、行距调节、米黄/夜间/OLED/护眼绿主题、章节标题识别与连续分页、字数百分比进度、进度防抖持久化
-- [ ] **M5 体验完善** · 历史、书签、屏幕亮度/常亮、Haptics、错误恢复
+- [ ] **M5 体验完善** · 2026-05-28 进行中 · 已完成历史列表、30 分钟阅读会话合并、漫画/小说书签切换、最近阅读排序、书架进度同步；待屏幕亮度/常亮、Haptics、错误恢复
 - [ ] **M6 Source 插件化** · `MangaSource/NovelSource` 注册中心 + 「发现」Tab + Mock 源
 - [ ] **M7 真实站点接入** · 待用户提供清单
 - [ ] **（远期）M8 视频/动漫播放** · `expect VideoEngine`
@@ -221,6 +224,8 @@ flowchart LR
 | 2026-05-28 | M4 小说分页放在 Compose 层按视口实时计算 | 页容量由屏幕尺寸、字号、行距共同决定；不把分页结果写入数据库，避免旋转屏幕或偏好变更后出现过期页码 |
 | 2026-05-28 | M4 小说偏好继续用 FileVault JSON 持久化 | 字号、行距、主题属于轻量 UI 偏好，不需要 Room schema 迁移；与 M3 漫画偏好策略保持一致 |
 | 2026-05-28 | M4 TXT 解码抽象为 `decodeNovelText` expect/actual | commonMain 没有跨平台 Charset；Android 用 JVM Charset，iOS 用 NSString，覆盖 UTF BOM 与 GB18030/GBK 中文 TXT |
+| 2026-05-28 | M5 历史与书签复用 Room v1 既有表 | `bookmarks` 与 `reading_history` 已在 M1 schema 中存在，本次只补 DAO 查询、Repository 聚合与 UI，不做 schema migration |
+| 2026-05-28 | M5 阅读历史按 30 分钟合并为一次会话 | 历史的核心语义是“连续阅读行为”而不是每次翻页；合并窗口可减少噪音，同时保留 startPage/endPage |
 
 ## 9. 维护约定
 
@@ -230,7 +235,7 @@ flowchart LR
 4. **改路由** → 修改 §3 的目录树与 `app/reader/navigation/Routes.kt`；如有深链需在本节补充清单。
 5. **改 Schema** → 在 §5 更新实体清单，并在迁移表追加版本号。
 6. **更新本文件「最近更新」**（首行）以快速对齐当前阶段。
-7. **下一次内容更新评估** → M5 体验完善进入可用闭环时必须更新 §3/§4/§6/§8；在此之前，如果只修 M4 的分页或排版细节且不改变模块边界、路由、Schema、expect 或依赖，可只在 commit 说明中记录，不必更新本文件。
+7. **下一次内容更新评估** → M5 剩余的平台能力（屏幕亮度/常亮、Haptics）开始实现时必须更新 §4/§8；M5 完整收口时必须更新 §6。若只调整历史/书签 UI 文案或样式且不改变模块边界，可只在 commit 说明中记录。
 
 ---
 

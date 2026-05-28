@@ -11,6 +11,7 @@ import app.reader.domain.model.BookType
 import app.reader.domain.model.Chapter
 import app.reader.domain.model.ReadingProgress
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
 class BookRepository(
@@ -19,7 +20,13 @@ class BookRepository(
     private val progressDao: ProgressDao,
 ) {
     fun observeAllBooks(): Flow<List<Book>> =
-        bookDao.observeAll().map { entities -> entities.map { it.toDomain() } }
+        combine(
+            bookDao.observeAll(),
+            progressDao.observeAll(),
+        ) { books, progressEntries ->
+            val progressByBook = progressEntries.associateBy { it.bookId }
+            books.map { book -> book.toDomain(progressByBook[book.id]) }
+        }
 
     fun observeAllBooksRaw(): Flow<List<BookEntity>> = bookDao.observeAll()
 
@@ -44,13 +51,14 @@ class BookRepository(
         progressDao.upsert(progress)
 }
 
-private fun BookEntity.toDomain() = Book(
+private fun BookEntity.toDomain(progress: ProgressEntity? = null) = Book(
     id = id,
     title = title,
     type = try { BookType.valueOf(type) } catch (_: Exception) { BookType.PDF },
     coverPath = coverPath,
     filePath = filePath,
-    totalPages = totalPages,
+    totalPages = progress?.totalPages ?: totalPages,
+    currentPage = progress?.currentPage ?: 0,
     addedAt = addedAt,
-    lastReadAt = lastReadAt,
+    lastReadAt = maxOf(lastReadAt, progress?.lastReadAt ?: 0L),
 )

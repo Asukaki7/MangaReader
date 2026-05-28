@@ -26,6 +26,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Settings
@@ -131,8 +133,10 @@ fun NovelReaderScreen(
             visible = chromeVisible,
             title = state.bookTitle,
             chapterTitle = currentChapterTitle,
+            isBookmarked = state.isCurrentPageBookmarked,
             palette = palette,
             onBack = onClose,
+            onToggleBookmark = viewModel::toggleBookmark,
         )
 
         NovelBottomBar(
@@ -280,8 +284,10 @@ private fun NovelTopBar(
     visible: Boolean,
     title: String,
     chapterTitle: String,
+    isBookmarked: Boolean,
     palette: NovelPalette,
     onBack: () -> Unit,
+    onToggleBookmark: () -> Unit,
 ) {
     AnimatedVisibility(
         visible = visible,
@@ -320,6 +326,13 @@ private fun NovelTopBar(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+            IconButton(onClick = onToggleBookmark) {
+                Icon(
+                    imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                    contentDescription = if (isBookmarked) "移除书签" else "添加书签",
+                    tint = palette.chromeContent,
+                )
             }
         }
     }

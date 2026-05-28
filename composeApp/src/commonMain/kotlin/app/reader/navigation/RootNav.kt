@@ -26,6 +26,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import app.reader.feature.history.HistoryScreen
+import app.reader.feature.history.HistoryViewModel
 import app.reader.feature.library.LibraryScreen
 import app.reader.feature.library.LibraryViewModel
 import app.reader.feature.reader.manga.MangaReaderScreen
@@ -123,7 +124,14 @@ private fun ReaderNavHost(
                 onOpenNovel = { id -> navController.navigate(NovelReaderRoute(id)) },
             )
         }
-        composable<HistoryRoute> { HistoryScreen() }
+        composable<HistoryRoute> {
+            val viewModel = koinViewModel<HistoryViewModel>()
+            HistoryScreen(
+                viewModel = viewModel,
+                onOpenManga = { id -> navController.navigate(MangaReaderRoute(id)) },
+                onOpenNovel = { id -> navController.navigate(NovelReaderRoute(id)) },
+            )
+        }
         composable<SettingsRoute> {
             val viewModel = koinViewModel<SettingsViewModel>()
             SettingsScreen(viewModel = viewModel)

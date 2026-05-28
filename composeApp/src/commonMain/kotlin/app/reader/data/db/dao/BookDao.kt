@@ -23,6 +23,9 @@ interface BookDao {
     @Update
     suspend fun update(book: BookEntity)
 
+    @Query("UPDATE books SET lastReadAt = :lastReadAt WHERE id = :bookId")
+    suspend fun updateLastReadAt(bookId: String, lastReadAt: Long)
+
     @Query("DELETE FROM books WHERE id = :id")
     suspend fun deleteById(id: String)
 

@@ -9,6 +9,7 @@ import app.reader.data.importer.currentTimeMillis
 import app.reader.data.repository.BookRepository
 import app.reader.data.repository.NovelReaderPreferences
 import app.reader.data.repository.NovelReaderPreferencesRepository
+import app.reader.data.repository.ReadingExperienceRepository
 import app.reader.domain.model.BookType
 import app.reader.domain.model.NovelReaderTheme
 import kotlinx.coroutines.Job
@@ -32,6 +33,7 @@ data class NovelReaderUiState(
     val hasKnownCharacterOffset: Boolean = false,
     val totalPages: Int = 0,
     val preferences: NovelReaderPreferences = NovelReaderPreferences(),
+    val isCurrentPageBookmarked: Boolean = false,
     val isLoading: Boolean = true,
     val errorMessage: String? = null,
 )
@@ -41,15 +43,18 @@ class NovelReaderViewModel(
     private val repository: BookRepository,
     private val fileVault: FileVault,
     private val preferencesRepository: NovelReaderPreferencesRepository,
+    private val readingExperienceRepository: ReadingExperienceRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(NovelReaderUiState())
     val state: StateFlow<NovelReaderUiState> = _state.asStateFlow()
 
     private var saveJob: Job? = null
+    private var bookmarkedPages: Set<Int> = emptySet()
 
     init {
         observePreferences()
+        observeBookmarks()
         loadBook()
     }
 
@@ -57,6 +62,17 @@ class NovelReaderViewModel(
         viewModelScope.launch {
             preferencesRepository.observePreferences().collect { preferences ->
                 _state.update { it.copy(preferences = preferences) }
+            }
+        }
+    }
+
+    private fun observeBookmarks() {
+        viewModelScope.launch {
+            readingExperienceRepository.observeBookmarks(bookId).collect { bookmarks ->
+                bookmarkedPages = bookmarks.map { it.page }.toSet()
+                _state.update { state ->
+                    state.copy(isCurrentPageBookmarked = state.currentPage in bookmarkedPages)
+                }
             }
         }
     }
@@ -89,6 +105,7 @@ class NovelReaderViewModel(
                     bookTitle = book.title,
                     text = decodedText.text.normalizeNovelText(),
                     currentPage = savedPage,
+                    isCurrentPageBookmarked = savedPage in bookmarkedPages,
                     hasKnownCharacterOffset = false,
                     isLoading = false,
                     errorMessage = null,
@@ -100,9 +117,11 @@ class NovelReaderViewModel(
     fun onPageCountChanged(totalPages: Int) {
         val pageCount = totalPages.coerceAtLeast(0)
         _state.update { state ->
+            val safePage = state.currentPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
             state.copy(
                 totalPages = pageCount,
-                currentPage = state.currentPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)),
+                currentPage = safePage,
+                isCurrentPageBookmarked = safePage in bookmarkedPages,
             )
         }
     }
@@ -116,18 +135,37 @@ class NovelReaderViewModel(
                 currentPage = safePage,
                 currentCharacterOffset = safeOffset ?: it.currentCharacterOffset,
                 hasKnownCharacterOffset = safeOffset != null,
+                isCurrentPageBookmarked = safePage in bookmarkedPages,
             )
         }
         saveJob?.cancel()
         saveJob = viewModelScope.launch {
             delay(PROGRESS_SAVE_DELAY_MS)
+            val timestamp = currentTimeMillis()
             repository.updateProgress(
                 ProgressEntity(
                     bookId = bookId,
                     currentPage = safePage,
                     totalPages = _state.value.totalPages,
-                    lastReadAt = currentTimeMillis(),
+                    lastReadAt = timestamp,
                 )
+            )
+            readingExperienceRepository.recordReadingPosition(
+                bookId = bookId,
+                page = safePage,
+                timestamp = timestamp,
+            )
+        }
+    }
+
+    fun toggleBookmark() {
+        val page = _state.value.currentPage
+        viewModelScope.launch {
+            readingExperienceRepository.toggleBookmark(
+                bookId = bookId,
+                page = page,
+                note = "第 ${page + 1} 页",
+                createdAt = currentTimeMillis(),
             )
         }
     }

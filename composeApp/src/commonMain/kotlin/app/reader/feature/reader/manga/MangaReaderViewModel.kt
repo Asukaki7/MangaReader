@@ -10,6 +10,7 @@ import app.reader.data.db.entity.ProgressEntity
 import app.reader.data.importer.currentTimeMillis
 import app.reader.data.repository.BookRepository
 import app.reader.data.repository.MangaReaderPreferencesRepository
+import app.reader.data.repository.ReadingExperienceRepository
 import app.reader.domain.model.MangaReadingMode
 import app.reader.domain.model.BookType
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +32,7 @@ data class MangaReaderUiState(
     val readingMode: MangaReadingMode = MangaReadingMode.HORIZONTAL,
     val defaultReadingMode: MangaReadingMode = MangaReadingMode.HORIZONTAL,
     val hasBookModeOverride: Boolean = false,
+    val isCurrentPageBookmarked: Boolean = false,
     val isChromeVisible: Boolean = true,
     val isLoading: Boolean = true,
     // IMAGE_FOLDER / CBZ: 绝对路径列表；PDF: 为空，走 renderPdfPage
@@ -43,6 +45,7 @@ class MangaReaderViewModel(
     private val repository: BookRepository,
     private val fileVault: FileVault,
     private val preferencesRepository: MangaReaderPreferencesRepository,
+    private val readingExperienceRepository: ReadingExperienceRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(MangaReaderUiState())
@@ -50,6 +53,7 @@ class MangaReaderViewModel(
 
     private var pdfRenderer: PdfPageRenderer? = null
     private var saveJob: Job? = null
+    private var bookmarkedPages: Set<Int> = emptySet()
 
     // 记录需要恢复的初始页码，供 Screen 层读取一次
     private val _savedPage = MutableStateFlow(0)
@@ -57,6 +61,7 @@ class MangaReaderViewModel(
 
     init {
         observeReaderPreferences()
+        observeBookmarks()
         loadBook()
     }
 
@@ -69,6 +74,17 @@ class MangaReaderViewModel(
                         defaultReadingMode = preferences.defaultMode,
                         hasBookModeOverride = preferences.bookModes.containsKey(bookId),
                     )
+                }
+            }
+        }
+    }
+
+    private fun observeBookmarks() {
+        viewModelScope.launch {
+            readingExperienceRepository.observeBookmarks(bookId).collect { bookmarks ->
+                bookmarkedPages = bookmarks.map { it.page }.toSet()
+                _state.update { state ->
+                    state.copy(isCurrentPageBookmarked = state.currentPage in bookmarkedPages)
                 }
             }
         }
@@ -107,6 +123,7 @@ class MangaReaderViewModel(
                 imagePaths = files,
                 totalPages = files.size,
                 currentPage = startPage,
+                isCurrentPageBookmarked = startPage in bookmarkedPages,
                 isPdf = false,
                 isLoading = false,
             )
@@ -136,6 +153,7 @@ class MangaReaderViewModel(
             it.copy(
                 totalPages = pageCount,
                 currentPage = startPage,
+                isCurrentPageBookmarked = startPage in bookmarkedPages,
                 isPdf = true,
                 isLoading = false,
             )
@@ -151,17 +169,40 @@ class MangaReaderViewModel(
     /** Pager 翻页回调，防抖 500ms 写入进度 */
     fun onPageChanged(page: Int) {
         val safePage = page.coerceIn(0, (_state.value.totalPages - 1).coerceAtLeast(0))
-        _state.update { it.copy(currentPage = safePage) }
+        _state.update {
+            it.copy(
+                currentPage = safePage,
+                isCurrentPageBookmarked = safePage in bookmarkedPages,
+            )
+        }
         saveJob?.cancel()
         saveJob = viewModelScope.launch {
             delay(500)
+            val timestamp = currentTimeMillis()
             repository.updateProgress(
                 ProgressEntity(
                     bookId = bookId,
                     currentPage = safePage,
                     totalPages = _state.value.totalPages,
-                    lastReadAt = currentTimeMillis(),
+                    lastReadAt = timestamp,
                 )
+            )
+            readingExperienceRepository.recordReadingPosition(
+                bookId = bookId,
+                page = safePage,
+                timestamp = timestamp,
+            )
+        }
+    }
+
+    fun toggleBookmark() {
+        val page = _state.value.currentPage
+        viewModelScope.launch {
+            readingExperienceRepository.toggleBookmark(
+                bookId = bookId,
+                page = page,
+                note = "第 ${page + 1} 页",
+                createdAt = currentTimeMillis(),
             )
         }
     }

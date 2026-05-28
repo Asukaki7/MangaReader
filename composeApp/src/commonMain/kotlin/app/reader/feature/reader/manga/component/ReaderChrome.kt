@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -50,7 +52,9 @@ fun ReaderTopBar(
     readingMode: MangaReadingMode,
     defaultReadingMode: MangaReadingMode,
     hasBookModeOverride: Boolean,
+    isBookmarked: Boolean,
     onBack: () -> Unit,
+    onToggleBookmark: () -> Unit,
     onToggleDirection: () -> Unit,
     onSelectReadingMode: (MangaReadingMode) -> Unit,
     onUseDefaultReadingMode: () -> Unit,
@@ -87,6 +91,13 @@ fun ReaderTopBar(
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
                 )
+                IconButton(onClick = onToggleBookmark) {
+                    Icon(
+                        imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                        contentDescription = if (isBookmarked) "移除书签" else "添加书签",
+                        tint = Color.White,
+                    )
+                }
                 Box {
                     IconButton(onClick = { showModeMenu = true }) {
                         Icon(
