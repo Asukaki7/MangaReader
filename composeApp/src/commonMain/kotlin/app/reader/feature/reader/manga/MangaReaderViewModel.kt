@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val PROGRESS_SAVE_DELAY_MS = 500L
+
 data class MangaReaderUiState(
     val bookTitle: String = "",
     val currentPage: Int = 0,
@@ -53,7 +55,8 @@ class MangaReaderViewModel(
 
     private var pdfRenderer: PdfPageRenderer? = null
     private var saveJob: Job? = null
-    private var bookmarkedPages: Set<Int> = emptySet()
+    private val bookmarkedPages = MutableStateFlow<Set<Int>>(emptySet())
+    private var hasPendingProgressSave = false
 
     // 记录需要恢复的初始页码，供 Screen 层读取一次
     private val _savedPage = MutableStateFlow(0)
@@ -82,9 +85,10 @@ class MangaReaderViewModel(
     private fun observeBookmarks() {
         viewModelScope.launch {
             readingExperienceRepository.observeBookmarks(bookId).collect { bookmarks ->
-                bookmarkedPages = bookmarks.map { it.page }.toSet()
+                val pages = bookmarks.map { it.page }.toSet()
+                bookmarkedPages.value = pages
                 _state.update { state ->
-                    state.copy(isCurrentPageBookmarked = state.currentPage in bookmarkedPages)
+                    state.copy(isCurrentPageBookmarked = state.currentPage in pages)
                 }
             }
         }
@@ -123,7 +127,7 @@ class MangaReaderViewModel(
                 imagePaths = files,
                 totalPages = files.size,
                 currentPage = startPage,
-                isCurrentPageBookmarked = startPage in bookmarkedPages,
+                isCurrentPageBookmarked = startPage in bookmarkedPages.value,
                 isPdf = false,
                 isLoading = false,
             )
@@ -153,7 +157,7 @@ class MangaReaderViewModel(
             it.copy(
                 totalPages = pageCount,
                 currentPage = startPage,
-                isCurrentPageBookmarked = startPage in bookmarkedPages,
+                isCurrentPageBookmarked = startPage in bookmarkedPages.value,
                 isPdf = true,
                 isLoading = false,
             )
@@ -172,27 +176,60 @@ class MangaReaderViewModel(
         _state.update {
             it.copy(
                 currentPage = safePage,
-                isCurrentPageBookmarked = safePage in bookmarkedPages,
+                isCurrentPageBookmarked = safePage in bookmarkedPages.value,
             )
         }
+        hasPendingProgressSave = true
         saveJob?.cancel()
         saveJob = viewModelScope.launch {
-            delay(500)
-            val timestamp = currentTimeMillis()
-            repository.updateProgress(
-                ProgressEntity(
-                    bookId = bookId,
-                    currentPage = safePage,
-                    totalPages = _state.value.totalPages,
-                    lastReadAt = timestamp,
-                )
-            )
-            readingExperienceRepository.recordReadingPosition(
-                bookId = bookId,
-                page = safePage,
-                timestamp = timestamp,
-            )
+            delay(PROGRESS_SAVE_DELAY_MS)
+            persistReadingPosition(safePage)
         }
+    }
+
+    fun flushProgress() {
+        if (!hasPendingProgressSave) return
+        val page = _state.value.currentPage
+        saveJob?.cancel()
+        saveJob = viewModelScope.launch {
+            persistReadingPosition(page)
+        }
+    }
+
+    fun closeReader(onClosed: () -> Unit) {
+        if (!hasPendingProgressSave) {
+            onClosed()
+            return
+        }
+
+        val page = _state.value.currentPage
+        saveJob?.cancel()
+        saveJob = viewModelScope.launch {
+            runCatching { persistReadingPosition(page) }
+            onClosed()
+        }
+    }
+
+    private suspend fun persistReadingPosition(page: Int) {
+        val totalPages = _state.value.totalPages
+        if (totalPages <= 0) return
+
+        val safePage = page.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
+        val timestamp = currentTimeMillis()
+        repository.updateProgress(
+            ProgressEntity(
+                bookId = bookId,
+                currentPage = safePage,
+                totalPages = totalPages,
+                lastReadAt = timestamp,
+            )
+        )
+        readingExperienceRepository.recordReadingPosition(
+            bookId = bookId,
+            page = safePage,
+            timestamp = timestamp,
+        )
+        hasPendingProgressSave = false
     }
 
     fun toggleBookmark() {
@@ -228,6 +265,7 @@ class MangaReaderViewModel(
     }
 
     override fun onCleared() {
+        flushProgress()
         super.onCleared()
         pdfRenderer?.close()
         pdfRenderer = null

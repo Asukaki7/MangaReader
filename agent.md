@@ -226,6 +226,8 @@ flowchart LR
 | 2026-05-28 | M4 TXT 解码抽象为 `decodeNovelText` expect/actual | commonMain 没有跨平台 Charset；Android 用 JVM Charset，iOS 用 NSString，覆盖 UTF BOM 与 GB18030/GBK 中文 TXT |
 | 2026-05-28 | M5 历史与书签复用 Room v1 既有表 | `bookmarks` 与 `reading_history` 已在 M1 schema 中存在，本次只补 DAO 查询、Repository 聚合与 UI，不做 schema migration |
 | 2026-05-28 | M5 阅读历史按 30 分钟合并为一次会话 | 历史的核心语义是“连续阅读行为”而不是每次翻页；合并窗口可减少噪音，同时保留 startPage/endPage |
+| 2026-05-28 | M5 书架进度使用进入书架时的 progress 快照 | 避免阅读器内每次进度 upsert 都通过全量 `progress` Flow 触发书架列表重算；书架重新进入时读取最新进度即可 |
+| 2026-05-28 | M5 阅读器退出前 flush 未落库进度 | 翻页保存有 500ms debounce，返回或页面销毁前需要立即落库，避免快速退出丢失历史和进度 |
 
 ## 9. 维护约定
 

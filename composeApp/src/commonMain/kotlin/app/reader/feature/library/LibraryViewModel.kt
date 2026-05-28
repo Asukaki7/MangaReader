@@ -23,7 +23,7 @@ class LibraryViewModel(
 ) : ViewModel() {
 
     val books: StateFlow<List<Book>> = repository.observeAllBooks()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 0), emptyList())
 
     private val _importing = MutableStateFlow(false)
     val importing: StateFlow<Boolean> = _importing

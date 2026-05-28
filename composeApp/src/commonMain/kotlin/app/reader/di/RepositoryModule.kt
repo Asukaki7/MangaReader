@@ -10,5 +10,5 @@ val repositoryModule = module {
     single { BookRepository(get(), get(), get()) }
     single { MangaReaderPreferencesRepository(get()) }
     single { NovelReaderPreferencesRepository(get()) }
-    single { ReadingExperienceRepository(get(), get(), get()) }
+    single { ReadingExperienceRepository(get(), get()) }
 }

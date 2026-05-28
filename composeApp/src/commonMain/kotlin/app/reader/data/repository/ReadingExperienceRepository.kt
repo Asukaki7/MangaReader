@@ -1,6 +1,5 @@
 package app.reader.data.repository
 
-import app.reader.data.db.dao.BookDao
 import app.reader.data.db.dao.BookmarkDao
 import app.reader.data.db.dao.ReadingHistoryDao
 import app.reader.data.db.dao.ReadingHistoryWithBook
@@ -32,7 +31,6 @@ data class ReadingHistoryItem(
 )
 
 class ReadingExperienceRepository(
-    private val bookDao: BookDao,
     private val bookmarkDao: BookmarkDao,
     private val readingHistoryDao: ReadingHistoryDao,
 ) {
@@ -75,7 +73,6 @@ class ReadingExperienceRepository(
         timestamp: Long,
     ) {
         val safePage = page.coerceAtLeast(0)
-        bookDao.updateLastReadAt(bookId, timestamp)
 
         val latest = readingHistoryDao.latestByBook(bookId)
         if (latest != null && timestamp - latest.endedAt <= HISTORY_SESSION_MERGE_WINDOW_MS) {

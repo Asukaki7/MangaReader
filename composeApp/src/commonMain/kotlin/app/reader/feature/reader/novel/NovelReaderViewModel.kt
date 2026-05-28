@@ -50,7 +50,8 @@ class NovelReaderViewModel(
     val state: StateFlow<NovelReaderUiState> = _state.asStateFlow()
 
     private var saveJob: Job? = null
-    private var bookmarkedPages: Set<Int> = emptySet()
+    private val bookmarkedPages = MutableStateFlow<Set<Int>>(emptySet())
+    private var hasPendingProgressSave = false
 
     init {
         observePreferences()
@@ -69,9 +70,10 @@ class NovelReaderViewModel(
     private fun observeBookmarks() {
         viewModelScope.launch {
             readingExperienceRepository.observeBookmarks(bookId).collect { bookmarks ->
-                bookmarkedPages = bookmarks.map { it.page }.toSet()
+                val pages = bookmarks.map { it.page }.toSet()
+                bookmarkedPages.value = pages
                 _state.update { state ->
-                    state.copy(isCurrentPageBookmarked = state.currentPage in bookmarkedPages)
+                    state.copy(isCurrentPageBookmarked = state.currentPage in pages)
                 }
             }
         }
@@ -105,7 +107,7 @@ class NovelReaderViewModel(
                     bookTitle = book.title,
                     text = decodedText.text.normalizeNovelText(),
                     currentPage = savedPage,
-                    isCurrentPageBookmarked = savedPage in bookmarkedPages,
+                    isCurrentPageBookmarked = savedPage in bookmarkedPages.value,
                     hasKnownCharacterOffset = false,
                     isLoading = false,
                     errorMessage = null,
@@ -121,7 +123,7 @@ class NovelReaderViewModel(
             state.copy(
                 totalPages = pageCount,
                 currentPage = safePage,
-                isCurrentPageBookmarked = safePage in bookmarkedPages,
+                isCurrentPageBookmarked = safePage in bookmarkedPages.value,
             )
         }
     }
@@ -135,27 +137,60 @@ class NovelReaderViewModel(
                 currentPage = safePage,
                 currentCharacterOffset = safeOffset ?: it.currentCharacterOffset,
                 hasKnownCharacterOffset = safeOffset != null,
-                isCurrentPageBookmarked = safePage in bookmarkedPages,
+                isCurrentPageBookmarked = safePage in bookmarkedPages.value,
             )
         }
+        hasPendingProgressSave = true
         saveJob?.cancel()
         saveJob = viewModelScope.launch {
             delay(PROGRESS_SAVE_DELAY_MS)
-            val timestamp = currentTimeMillis()
-            repository.updateProgress(
-                ProgressEntity(
-                    bookId = bookId,
-                    currentPage = safePage,
-                    totalPages = _state.value.totalPages,
-                    lastReadAt = timestamp,
-                )
-            )
-            readingExperienceRepository.recordReadingPosition(
-                bookId = bookId,
-                page = safePage,
-                timestamp = timestamp,
-            )
+            persistReadingPosition(safePage)
         }
+    }
+
+    fun flushProgress() {
+        if (!hasPendingProgressSave) return
+        val page = _state.value.currentPage
+        saveJob?.cancel()
+        saveJob = viewModelScope.launch {
+            persistReadingPosition(page)
+        }
+    }
+
+    fun closeReader(onClosed: () -> Unit) {
+        if (!hasPendingProgressSave) {
+            onClosed()
+            return
+        }
+
+        val page = _state.value.currentPage
+        saveJob?.cancel()
+        saveJob = viewModelScope.launch {
+            runCatching { persistReadingPosition(page) }
+            onClosed()
+        }
+    }
+
+    private suspend fun persistReadingPosition(page: Int) {
+        val totalPages = _state.value.totalPages
+        if (totalPages <= 0) return
+
+        val safePage = page.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
+        val timestamp = currentTimeMillis()
+        repository.updateProgress(
+            ProgressEntity(
+                bookId = bookId,
+                currentPage = safePage,
+                totalPages = totalPages,
+                lastReadAt = timestamp,
+            )
+        )
+        readingExperienceRepository.recordReadingPosition(
+            bookId = bookId,
+            page = safePage,
+            timestamp = timestamp,
+        )
+        hasPendingProgressSave = false
     }
 
     fun toggleBookmark() {
@@ -192,6 +227,11 @@ class NovelReaderViewModel(
 
     fun setTheme(theme: NovelReaderTheme) {
         viewModelScope.launch { preferencesRepository.setTheme(theme) }
+    }
+
+    override fun onCleared() {
+        flushProgress()
+        super.onCleared()
     }
 }
 

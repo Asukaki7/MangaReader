@@ -40,6 +40,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -84,6 +85,10 @@ fun NovelReaderScreen(
     var settingsVisible by remember { mutableStateOf(false) }
     var currentChapterTitle by remember { mutableStateOf("") }
     var percentText by remember { mutableStateOf("0%") }
+
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.flushProgress() }
+    }
 
     Box(
         modifier = Modifier
@@ -135,7 +140,7 @@ fun NovelReaderScreen(
             chapterTitle = currentChapterTitle,
             isBookmarked = state.isCurrentPageBookmarked,
             palette = palette,
-            onBack = onClose,
+            onBack = { viewModel.closeReader(onClose) },
             onToggleBookmark = viewModel::toggleBookmark,
         )
 

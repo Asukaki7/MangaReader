@@ -18,6 +18,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -53,6 +54,10 @@ fun MangaReaderScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val savedPage by viewModel.savedPage.collectAsState()
+
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.flushProgress() }
+    }
 
     if (state.isLoading) {
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
@@ -96,7 +101,7 @@ fun MangaReaderScreen(
             defaultReadingMode = state.defaultReadingMode,
             hasBookModeOverride = state.hasBookModeOverride,
             isBookmarked = state.isCurrentPageBookmarked,
-            onBack = onClose,
+            onBack = { viewModel.closeReader(onClose) },
             onToggleBookmark = { viewModel.toggleBookmark() },
             onToggleDirection = { viewModel.toggleDirection() },
             onSelectReadingMode = { viewModel.selectReadingMode(it) },
