@@ -1,0 +1,164 @@
+package app.reader.feature.reader.novel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.reader.core.FileVault
+import app.reader.core.decodeNovelText
+import app.reader.data.db.entity.ProgressEntity
+import app.reader.data.importer.currentTimeMillis
+import app.reader.data.repository.BookRepository
+import app.reader.data.repository.NovelReaderPreferences
+import app.reader.data.repository.NovelReaderPreferencesRepository
+import app.reader.domain.model.BookType
+import app.reader.domain.model.NovelReaderTheme
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+private const val PROGRESS_SAVE_DELAY_MS = 500L
+private const val FONT_STEP_SP = 1
+private const val LINE_HEIGHT_STEP = 0.1f
+
+data class NovelReaderUiState(
+    val bookTitle: String = "",
+    val text: String = "",
+    val currentPage: Int = 0,
+    val currentCharacterOffset: Int = 0,
+    val hasKnownCharacterOffset: Boolean = false,
+    val totalPages: Int = 0,
+    val preferences: NovelReaderPreferences = NovelReaderPreferences(),
+    val isLoading: Boolean = true,
+    val errorMessage: String? = null,
+)
+
+class NovelReaderViewModel(
+    private val bookId: String,
+    private val repository: BookRepository,
+    private val fileVault: FileVault,
+    private val preferencesRepository: NovelReaderPreferencesRepository,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(NovelReaderUiState())
+    val state: StateFlow<NovelReaderUiState> = _state.asStateFlow()
+
+    private var saveJob: Job? = null
+
+    init {
+        observePreferences()
+        loadBook()
+    }
+
+    private fun observePreferences() {
+        viewModelScope.launch {
+            preferencesRepository.observePreferences().collect { preferences ->
+                _state.update { it.copy(preferences = preferences) }
+            }
+        }
+    }
+
+    private fun loadBook() {
+        viewModelScope.launch {
+            val book = repository.getBook(bookId) ?: run {
+                _state.update {
+                    it.copy(isLoading = false, errorMessage = "找不到这本书")
+                }
+                return@launch
+            }
+            if (book.type != BookType.TXT && book.type != BookType.EPUB) {
+                _state.update {
+                    it.copy(isLoading = false, errorMessage = "当前文件不是小说格式")
+                }
+                return@launch
+            }
+
+            val bytes = fileVault.read(book.filePath) ?: run {
+                _state.update {
+                    it.copy(isLoading = false, errorMessage = "找不到小说正文文件")
+                }
+                return@launch
+            }
+            val savedPage = repository.observeProgress(bookId).first()?.currentPage ?: 0
+            val decodedText = decodeNovelText(bytes)
+            _state.update {
+                it.copy(
+                    bookTitle = book.title,
+                    text = decodedText.text.normalizeNovelText(),
+                    currentPage = savedPage,
+                    hasKnownCharacterOffset = false,
+                    isLoading = false,
+                    errorMessage = null,
+                )
+            }
+        }
+    }
+
+    fun onPageCountChanged(totalPages: Int) {
+        val pageCount = totalPages.coerceAtLeast(0)
+        _state.update { state ->
+            state.copy(
+                totalPages = pageCount,
+                currentPage = state.currentPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)),
+            )
+        }
+    }
+
+    fun onPageChanged(page: Int, characterOffset: Int? = null) {
+        val totalPages = _state.value.totalPages
+        val safePage = page.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
+        val safeOffset = characterOffset?.coerceIn(0, _state.value.text.length)
+        _state.update {
+            it.copy(
+                currentPage = safePage,
+                currentCharacterOffset = safeOffset ?: it.currentCharacterOffset,
+                hasKnownCharacterOffset = safeOffset != null,
+            )
+        }
+        saveJob?.cancel()
+        saveJob = viewModelScope.launch {
+            delay(PROGRESS_SAVE_DELAY_MS)
+            repository.updateProgress(
+                ProgressEntity(
+                    bookId = bookId,
+                    currentPage = safePage,
+                    totalPages = _state.value.totalPages,
+                    lastReadAt = currentTimeMillis(),
+                )
+            )
+        }
+    }
+
+    fun increaseFontSize() {
+        val next = _state.value.preferences.fontSizeSp + FONT_STEP_SP
+        viewModelScope.launch { preferencesRepository.setFontSize(next) }
+    }
+
+    fun decreaseFontSize() {
+        val next = _state.value.preferences.fontSizeSp - FONT_STEP_SP
+        viewModelScope.launch { preferencesRepository.setFontSize(next) }
+    }
+
+    fun increaseLineHeight() {
+        val next = _state.value.preferences.lineHeightMultiplier + LINE_HEIGHT_STEP
+        viewModelScope.launch { preferencesRepository.setLineHeight(next) }
+    }
+
+    fun decreaseLineHeight() {
+        val next = _state.value.preferences.lineHeightMultiplier - LINE_HEIGHT_STEP
+        viewModelScope.launch { preferencesRepository.setLineHeight(next) }
+    }
+
+    fun setTheme(theme: NovelReaderTheme) {
+        viewModelScope.launch { preferencesRepository.setTheme(theme) }
+    }
+}
+
+private fun String.normalizeNovelText(): String =
+    replace("\r\n", "\n")
+        .replace('\r', '\n')
+        .removePrefix("\uFEFF")
+        .trim()

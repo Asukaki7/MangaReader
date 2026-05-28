@@ -6,11 +6,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -24,6 +31,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.reader.core.currentPlatform
 import app.reader.domain.model.MangaReadingMode
+import app.reader.domain.model.NovelReaderTheme
+import app.reader.domain.model.label
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -45,7 +55,9 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("漫画默认阅读模式")
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             MangaReadingMode.entries.forEach { mode ->
@@ -53,6 +65,38 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                                     selected = state.defaultMangaMode == mode,
                                     onClick = { viewModel.setDefaultMangaMode(mode) },
                                     label = { Text(mode.label()) },
+                                )
+                            }
+                        }
+                        Text("小说默认排版")
+                        SettingStepper(
+                            title = "字号",
+                            value = "${state.novelPreferences.fontSizeSp}sp",
+                            onDecrease = viewModel::decreaseNovelFontSize,
+                            onIncrease = viewModel::increaseNovelFontSize,
+                        )
+                        SettingStepper(
+                            title = "行距",
+                            value = "${(state.novelPreferences.lineHeightMultiplier * 10).roundToInt() / 10f}x",
+                            onDecrease = viewModel::decreaseNovelLineHeight,
+                            onIncrease = viewModel::increaseNovelLineHeight,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            NovelReaderTheme.entries.forEach { theme ->
+                                FilterChip(
+                                    selected = state.novelPreferences.theme == theme,
+                                    onClick = { viewModel.setNovelTheme(theme) },
+                                    label = { Text(theme.label()) },
+                                    leadingIcon = {
+                                        if (state.novelPreferences.theme == theme) {
+                                            Icon(Icons.Rounded.Check, contentDescription = null)
+                                        }
+                                    },
                                 )
                             }
                         }
@@ -71,11 +115,34 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
             )
             HorizontalDivider()
             Text(
-                text = "M3 漫画阅读器增强开发中",
+                text = "M4 小说阅读器开发中",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(16.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun SettingStepper(
+    title: String,
+    value: String,
+    onDecrease: () -> Unit,
+    onIncrease: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(text = title, modifier = Modifier.weight(1f))
+        IconButton(onClick = onDecrease) {
+            Icon(Icons.Rounded.Remove, contentDescription = "减小$title")
+        }
+        Text(value)
+        IconButton(onClick = onIncrease) {
+            Icon(Icons.Rounded.Add, contentDescription = "增大$title")
         }
     }
 }

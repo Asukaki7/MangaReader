@@ -31,6 +31,7 @@ import app.reader.feature.library.LibraryViewModel
 import app.reader.feature.reader.manga.MangaReaderScreen
 import app.reader.feature.reader.manga.MangaReaderViewModel
 import app.reader.feature.reader.novel.NovelReaderScreen
+import app.reader.feature.reader.novel.NovelReaderViewModel
 import app.reader.feature.settings.SettingsScreen
 import app.reader.feature.settings.SettingsViewModel
 import org.koin.compose.viewmodel.koinViewModel
@@ -134,7 +135,8 @@ private fun ReaderNavHost(
         }
         composable<NovelReaderRoute> { entry ->
             val route: NovelReaderRoute = entry.toRoute()
-            NovelReaderScreen(bookId = route.bookId, onClose = { navController.popBackStack() })
+            val viewModel = koinViewModel<NovelReaderViewModel> { parametersOf(route.bookId) }
+            NovelReaderScreen(viewModel = viewModel, onClose = { navController.popBackStack() })
         }
     }
 }

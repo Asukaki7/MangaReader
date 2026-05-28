@@ -1,6 +1,7 @@
 package app.reader.data.importer
 
 import app.reader.core.FileVault
+import app.reader.core.decodeNovelText
 import app.reader.domain.model.BookType
 
 class TxtImporter(private val fileVault: FileVault) : BookImporter {
@@ -26,7 +27,7 @@ class TxtImporter(private val fileVault: FileVault) : BookImporter {
 
     // 粗略估算页数：每 2000 字符算一页
     private fun estimatePages(data: ByteArray): Int {
-        val charCount = data.decodeToString().length
+        val charCount = decodeNovelText(data).text.length
         return maxOf(1, (charCount + 1999) / 2000)
     }
 }

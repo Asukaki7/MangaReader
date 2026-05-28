@@ -3,7 +3,7 @@
 > 本文件是项目的「架构北极星」。当上下文打满或新成员（含 AI Agent）介入时，先读这里。
 > 任何 PR 涉及【新增模块 / 新增 expect / 改变路由 / 改变表结构 / 引入新依赖】必须同步更新对应小节。
 
-最近更新：M3 完成（漫画阅读器 v2：韩漫竖滚 / 双页平铺 / 阅读模式记忆；Android/iOS 编译与 Xcode 构建已验证）
+最近更新：M4 完成（TXT 小说阅读器：实时分页 / 字号与行距 / 主题 / 章节衔接 / 字数百分比进度 / 中文 TXT 编码兼容）
 
 ---
 
@@ -53,7 +53,8 @@ composeApp/src/
 │  │   ├─ Platform.kt             # expect Platform / currentPlatform()
 │  │   ├─ DocumentPicker.kt       # expect 文件选择器（单文件 + 多文件）
 │  │   ├─ FileVault.kt            # expect 文件存储
-│  │   └─ PdfRenderer.kt          # expect PDF 渲染
+│  │   ├─ PdfRenderer.kt          # expect PDF 渲染
+│  │   └─ NovelTextDecoder.kt     # expect TXT 编码探测与解码
 │  ├─ designsystem/               # 主题、色板、字体、组件库
 │  │   ├─ Theme.kt
 │  │   ├─ Color.kt
@@ -77,7 +78,8 @@ composeApp/src/
 │  │   │   └─ BitmapEncoder.kt    # expect 位图编码
 │  │   └─ repository/
 │  │       ├─ BookRepository.kt
-│  │       └─ MangaReaderPreferencesRepository.kt # 漫画阅读模式偏好
+│  │       ├─ MangaReaderPreferencesRepository.kt # 漫画阅读模式偏好
+│  │       └─ NovelReaderPreferencesRepository.kt # 小说排版偏好
 │  ├─ di/                         # Koin 模块
 │  │   ├─ AppModule.kt
 │  │   ├─ DatabaseModule.kt
@@ -85,7 +87,7 @@ composeApp/src/
 │  │   ├─ RepositoryModule.kt
 │  │   └─ ViewModelModule.kt
 │  ├─ domain/
-│  │   └─ model/                  # Book, BookType, Chapter, ReadingProgress, MangaReadingMode
+│  │   └─ model/                  # Book, BookType, Chapter, ReadingProgress, MangaReadingMode, NovelReaderTheme
 │  └─ feature/
 │      ├─ library/                # 书架
 │      │   ├─ LibraryScreen.kt    # FAB 菜单（导入文件 / 导入图片文件夹）
@@ -103,6 +105,8 @@ composeApp/src/
 │         │       ├─ ZoomableImage.kt    # 双指缩放 + 双击切换 + 平移
 │         │       └─ ReaderChrome.kt     # 顶栏/底栏 + AnimatedVisibility
 │         └─ novel/               # 小说阅读器（M4）
+│             ├─ NovelReaderScreen.kt    # 视口分页 + 翻页 + 阅读控制栏
+│             └─ NovelReaderViewModel.kt # TXT 加载 / 进度持久化 / 排版偏好
 ├─ androidMain/kotlin/app/reader/
 │  ├─ MainActivity.kt
 │  └─ core/                       # Platform, DocumentPicker, FileVault, PdfRenderer actual
@@ -141,6 +145,7 @@ flowchart LR
 | `FileVault` | `core/FileVault.kt` | `NSFileManager` Documents | `Context.filesDir` |
 | `DatabaseBuilder` | `data/db/DatabaseBuilder.kt` | Room + SQLite Bundled | Room + SQLite Bundled |
 | `BitmapEncoder` | `data/importer/BitmapEncoder.kt` | CoreGraphics | Android Bitmap |
+| `decodeNovelText` | `core/NovelTextDecoder.kt` | `NSString` UTF/GB18030 解码 | JVM Charset UTF/GB18030 解码 |
 | `currentTimeMillis()` | `data/importer/ImportOrchestrator.kt` | `NSDate` | `System.currentTimeMillis()` |
 
 计划新增（M2+）：
@@ -173,7 +178,7 @@ flowchart LR
 - [x] **M1 本地导入 + 书架** · 2026-04-30 · Room/Koin DI、DocumentPicker/PdfPageRenderer/FileVault expect、PDF/CBZ/图片/TXT 导入流水线、多图片批量导入、封面网格、FAB 菜单（导入文件 / 导入图片文件夹）
 - [x] **M2 漫画阅读器 v1** · 2026-04-30 · HorizontalPager + reverseLayout RTL、ZoomableImage 双指缩放/双击、ReaderChrome 顶底栏 AnimatedVisibility、进度防抖持久化、PDF 按需渲染
 - [x] **M3 漫画阅读器 v2** · 2026-05-18 · 韩漫 LazyColumn 竖滚、双页 spread pager 自动两页切换、设置页全局默认模式、阅读器内单本模式覆盖、FileVault JSON 偏好持久化
-- [ ] **M4 小说阅读器** · 实时分页、字号 12–28、主题（米黄/夜间/OLED/护眼绿）、行距、章节衔接、字数百分比进度
+- [x] **M4 小说阅读器** · 2026-05-28 · TXT 正文加载、UTF-8/UTF-16/GB18030 编码兼容、按视口实时分页、字号 12–28、行距调节、米黄/夜间/OLED/护眼绿主题、章节标题识别与连续分页、字数百分比进度、进度防抖持久化
 - [ ] **M5 体验完善** · 历史、书签、屏幕亮度/常亮、Haptics、错误恢复
 - [ ] **M6 Source 插件化** · `MangaSource/NovelSource` 注册中心 + 「发现」Tab + Mock 源
 - [ ] **M7 真实站点接入** · 待用户提供清单
@@ -213,6 +218,9 @@ flowchart LR
 | 2026-05-18 | M3 阅读模式抽象为 `MangaReadingMode` | 横翻、韩漫竖滚、双页平铺是同一漫画阅读器的视图策略，统一状态便于进度与偏好复用 |
 | 2026-05-18 | M3 模式偏好用 FileVault JSON 持久化 | 避免为轻量 UI 偏好改 Room schema；支持全局默认与单本覆盖，后续可迁移到独立设置存储 |
 | 2026-05-18 | M3 双页用 spread pager 自动两页切换 | 双页模式的核心单位是 spread 而非 page；Pager 页码映射为 `spread * 2`，保留底部 page 级进度 |
+| 2026-05-28 | M4 小说分页放在 Compose 层按视口实时计算 | 页容量由屏幕尺寸、字号、行距共同决定；不把分页结果写入数据库，避免旋转屏幕或偏好变更后出现过期页码 |
+| 2026-05-28 | M4 小说偏好继续用 FileVault JSON 持久化 | 字号、行距、主题属于轻量 UI 偏好，不需要 Room schema 迁移；与 M3 漫画偏好策略保持一致 |
+| 2026-05-28 | M4 TXT 解码抽象为 `decodeNovelText` expect/actual | commonMain 没有跨平台 Charset；Android 用 JVM Charset，iOS 用 NSString，覆盖 UTF BOM 与 GB18030/GBK 中文 TXT |
 
 ## 9. 维护约定
 
@@ -222,7 +230,7 @@ flowchart LR
 4. **改路由** → 修改 §3 的目录树与 `app/reader/navigation/Routes.kt`；如有深链需在本节补充清单。
 5. **改 Schema** → 在 §5 更新实体清单，并在迁移表追加版本号。
 6. **更新本文件「最近更新」**（首行）以快速对齐当前阶段。
-7. **下一次内容更新评估** → M4 小说阅读器进入可用闭环时必须更新 §3/§6/§8；在此之前，如果只修 M3 的交互细节且不改变模块边界、路由、Schema、expect 或依赖，可只在 commit 说明中记录，不必更新本文件。
+7. **下一次内容更新评估** → M5 体验完善进入可用闭环时必须更新 §3/§4/§6/§8；在此之前，如果只修 M4 的分页或排版细节且不改变模块边界、路由、Schema、expect 或依赖，可只在 commit 说明中记录，不必更新本文件。
 
 ---
 
