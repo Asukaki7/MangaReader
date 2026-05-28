@@ -1,9 +1,13 @@
 package app.reader.di
 
 import app.reader.feature.library.LibraryViewModel
+import app.reader.feature.reader.manga.MangaReaderViewModel
+import app.reader.feature.settings.SettingsViewModel
 import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
 
 val viewModelModule = module {
     viewModelOf(::LibraryViewModel)
+    viewModelOf(::MangaReaderViewModel)
+    viewModelOf(::SettingsViewModel)
 }

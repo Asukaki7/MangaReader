@@ -29,9 +29,12 @@ import app.reader.feature.history.HistoryScreen
 import app.reader.feature.library.LibraryScreen
 import app.reader.feature.library.LibraryViewModel
 import app.reader.feature.reader.manga.MangaReaderScreen
+import app.reader.feature.reader.manga.MangaReaderViewModel
 import app.reader.feature.reader.novel.NovelReaderScreen
 import app.reader.feature.settings.SettingsScreen
+import app.reader.feature.settings.SettingsViewModel
 import org.koin.compose.viewmodel.koinViewModel
+import org.koin.core.parameter.parametersOf
 
 @Composable
 fun RootNav(navController: NavHostController = rememberNavController()) {
@@ -120,10 +123,14 @@ private fun ReaderNavHost(
             )
         }
         composable<HistoryRoute> { HistoryScreen() }
-        composable<SettingsRoute> { SettingsScreen() }
+        composable<SettingsRoute> {
+            val viewModel = koinViewModel<SettingsViewModel>()
+            SettingsScreen(viewModel = viewModel)
+        }
         composable<MangaReaderRoute> { entry ->
             val route: MangaReaderRoute = entry.toRoute()
-            MangaReaderScreen(bookId = route.bookId, onClose = { navController.popBackStack() })
+            val viewModel = koinViewModel<MangaReaderViewModel> { parametersOf(route.bookId) }
+            MangaReaderScreen(viewModel = viewModel, onClose = { navController.popBackStack() })
         }
         composable<NovelReaderRoute> { entry ->
             val route: NovelReaderRoute = entry.toRoute()

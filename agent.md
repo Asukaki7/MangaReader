@@ -3,7 +3,7 @@
 > 本文件是项目的「架构北极星」。当上下文打满或新成员（含 AI Agent）介入时，先读这里。
 > 任何 PR 涉及【新增模块 / 新增 expect / 改变路由 / 改变表结构 / 引入新依赖】必须同步更新对应小节。
 
-最近更新：M1 完成（本地导入 + 书架 + 多图片批量导入）
+最近更新：M3 完成（漫画阅读器 v2：韩漫竖滚 / 双页平铺 / 阅读模式记忆；Android/iOS 编译与 Xcode 构建已验证）
 
 ---
 
@@ -76,7 +76,8 @@ composeApp/src/
 │  │   │   ├─ TxtImporter.kt
 │  │   │   └─ BitmapEncoder.kt    # expect 位图编码
 │  │   └─ repository/
-│  │       └─ BookRepository.kt
+│  │       ├─ BookRepository.kt
+│  │       └─ MangaReaderPreferencesRepository.kt # 漫画阅读模式偏好
 │  ├─ di/                         # Koin 模块
 │  │   ├─ AppModule.kt
 │  │   ├─ DatabaseModule.kt
@@ -84,7 +85,7 @@ composeApp/src/
 │  │   ├─ RepositoryModule.kt
 │  │   └─ ViewModelModule.kt
 │  ├─ domain/
-│  │   └─ model/                  # Book, BookType, Chapter, ReadingProgress
+│  │   └─ model/                  # Book, BookType, Chapter, ReadingProgress, MangaReadingMode
 │  └─ feature/
 │      ├─ library/                # 书架
 │      │   ├─ LibraryScreen.kt    # FAB 菜单（导入文件 / 导入图片文件夹）
@@ -92,8 +93,15 @@ composeApp/src/
 │      │   └─ component/BookCoverCard.kt
 │      ├─ history/                # 历史
 │      ├─ settings/               # 设置
+│      │   ├─ SettingsScreen.kt    # 全局阅读偏好入口
+│      │   └─ SettingsViewModel.kt # 漫画默认阅读模式持久化
 │      └─ reader/
 │         ├─ manga/               # 漫画阅读器（M2/M3）
+│         │   ├─ MangaReaderScreen.kt    # 横翻 / 韩漫竖滚 / 双页平铺 + 沉浸式阅读
+│         │   ├─ MangaReaderViewModel.kt # 页面加载 / 进度持久化 / PDF 渲染 / 模式偏好
+│         │   └─ component/
+│         │       ├─ ZoomableImage.kt    # 双指缩放 + 双击切换 + 平移
+│         │       └─ ReaderChrome.kt     # 顶栏/底栏 + AnimatedVisibility
 │         └─ novel/               # 小说阅读器（M4）
 ├─ androidMain/kotlin/app/reader/
 │  ├─ MainActivity.kt
@@ -163,8 +171,8 @@ flowchart LR
 
 - [x] **M0 基础架构** · 2026-04-30 · 模块/主题/三标签底栏/导航跑通；空书架可见
 - [x] **M1 本地导入 + 书架** · 2026-04-30 · Room/Koin DI、DocumentPicker/PdfPageRenderer/FileVault expect、PDF/CBZ/图片/TXT 导入流水线、多图片批量导入、封面网格、FAB 菜单（导入文件 / 导入图片文件夹）
-- [ ] **M2 漫画阅读器 v1** · LTR/RTL 横翻、双指缩放、沉浸式、单击切 chrome、进度持久化
-- [ ] **M3 漫画阅读器 v2** · 韩漫竖滚、双页平铺自动切页（全局开关 + 单本覆盖）、阅读模式记忆
+- [x] **M2 漫画阅读器 v1** · 2026-04-30 · HorizontalPager + reverseLayout RTL、ZoomableImage 双指缩放/双击、ReaderChrome 顶底栏 AnimatedVisibility、进度防抖持久化、PDF 按需渲染
+- [x] **M3 漫画阅读器 v2** · 2026-05-18 · 韩漫 LazyColumn 竖滚、双页 spread pager 自动两页切换、设置页全局默认模式、阅读器内单本模式覆盖、FileVault JSON 偏好持久化
 - [ ] **M4 小说阅读器** · 实时分页、字号 12–28、主题（米黄/夜间/OLED/护眼绿）、行距、章节衔接、字数百分比进度
 - [ ] **M5 体验完善** · 历史、书签、屏幕亮度/常亮、Haptics、错误恢复
 - [ ] **M6 Source 插件化** · `MangaSource/NovelSource` 注册中心 + 「发现」Tab + Mock 源
@@ -198,6 +206,13 @@ flowchart LR
 | 2026-04-30 | 导入流水线 BookImporter 接口 + ImportOrchestrator 编排 | 各格式独立实现，编排器统一入口，便于扩展新格式 |
 | 2026-04-30 | 多图片批量导入使用 `rememberMultiDocumentPickerLauncher` | 漫画常以文件夹形式存储，需支持多选图片合并为一本；Android 用 `OpenMultipleDocuments`，iOS 用 `allowsMultipleSelection = true` |
 | 2026-04-30 | FAB 改为 DropdownMenu 选择菜单 | 区分「导入文件」（单文件）和「导入图片文件夹」（多图片），避免混淆 |
+| 2026-04-30 | M2 翻页用 HorizontalPager + reverseLayout 实现 RTL | Compose Foundation 原生支持，无需自定义手势；reverseLayout 一行切换阅读方向 |
+| 2026-04-30 | M2 缩放用 rememberTransformableState + graphicsLayer | 避免引入第三方缩放库；scale > 1x 时消费拖拽阻止翻页，1x 时放行给 Pager |
+| 2026-04-30 | M2 Chrome 设计：半透明黑底 + AnimatedVisibility 220ms | 匹配 §7 设计规范；3 秒无操作自动隐藏，单击中央区域切换 |
+| 2026-04-30 | M2 进度持久化防抖 500ms | 避免快速翻页时频繁写库，平衡实时性与性能 |
+| 2026-05-18 | M3 阅读模式抽象为 `MangaReadingMode` | 横翻、韩漫竖滚、双页平铺是同一漫画阅读器的视图策略，统一状态便于进度与偏好复用 |
+| 2026-05-18 | M3 模式偏好用 FileVault JSON 持久化 | 避免为轻量 UI 偏好改 Room schema；支持全局默认与单本覆盖，后续可迁移到独立设置存储 |
+| 2026-05-18 | M3 双页用 spread pager 自动两页切换 | 双页模式的核心单位是 spread 而非 page；Pager 页码映射为 `spread * 2`，保留底部 page 级进度 |
 
 ## 9. 维护约定
 
@@ -207,6 +222,7 @@ flowchart LR
 4. **改路由** → 修改 §3 的目录树与 `app/reader/navigation/Routes.kt`；如有深链需在本节补充清单。
 5. **改 Schema** → 在 §5 更新实体清单，并在迁移表追加版本号。
 6. **更新本文件「最近更新」**（首行）以快速对齐当前阶段。
+7. **下一次内容更新评估** → M4 小说阅读器进入可用闭环时必须更新 §3/§6/§8；在此之前，如果只修 M3 的交互细节且不改变模块边界、路由、Schema、expect 或依赖，可只在 commit 说明中记录，不必更新本文件。
 
 ---
 

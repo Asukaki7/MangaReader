@@ -1,0 +1,194 @@
+package app.reader.feature.reader.manga
+
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.reader.core.FileVault
+import app.reader.core.PdfPageRenderer
+import app.reader.core.createPdfRenderer
+import app.reader.data.db.entity.ProgressEntity
+import app.reader.data.importer.currentTimeMillis
+import app.reader.data.repository.BookRepository
+import app.reader.data.repository.MangaReaderPreferencesRepository
+import app.reader.domain.model.MangaReadingMode
+import app.reader.domain.model.BookType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+data class MangaReaderUiState(
+    val bookTitle: String = "",
+    val currentPage: Int = 0,
+    val totalPages: Int = 0,
+    val isRtl: Boolean = false,
+    val readingMode: MangaReadingMode = MangaReadingMode.HORIZONTAL,
+    val defaultReadingMode: MangaReadingMode = MangaReadingMode.HORIZONTAL,
+    val hasBookModeOverride: Boolean = false,
+    val isChromeVisible: Boolean = true,
+    val isLoading: Boolean = true,
+    // IMAGE_FOLDER / CBZ: 绝对路径列表；PDF: 为空，走 renderPdfPage
+    val imagePaths: List<String> = emptyList(),
+    val isPdf: Boolean = false,
+)
+
+class MangaReaderViewModel(
+    private val bookId: String,
+    private val repository: BookRepository,
+    private val fileVault: FileVault,
+    private val preferencesRepository: MangaReaderPreferencesRepository,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(MangaReaderUiState())
+    val state: StateFlow<MangaReaderUiState> = _state.asStateFlow()
+
+    private var pdfRenderer: PdfPageRenderer? = null
+    private var saveJob: Job? = null
+
+    // 记录需要恢复的初始页码，供 Screen 层读取一次
+    private val _savedPage = MutableStateFlow(0)
+    val savedPage: StateFlow<Int> = _savedPage.asStateFlow()
+
+    init {
+        observeReaderPreferences()
+        loadBook()
+    }
+
+    private fun observeReaderPreferences() {
+        viewModelScope.launch {
+            preferencesRepository.observePreferences().collect { preferences ->
+                _state.update {
+                    it.copy(
+                        readingMode = preferences.modeFor(bookId),
+                        defaultReadingMode = preferences.defaultMode,
+                        hasBookModeOverride = preferences.bookModes.containsKey(bookId),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun loadBook() {
+        viewModelScope.launch {
+            val book = repository.getBook(bookId) ?: run {
+                _state.update { it.copy(isLoading = false) }
+                return@launch
+            }
+            _state.update { it.copy(bookTitle = book.title) }
+
+            // 恢复阅读进度
+            val progress = repository.observeProgress(bookId).first()
+            val savedCurrentPage = progress?.currentPage ?: 0
+
+            when (book.type) {
+                BookType.PDF -> loadPdf(savedCurrentPage)
+                BookType.IMAGE_FOLDER, BookType.CBZ -> loadImages(savedCurrentPage)
+                else -> _state.update { it.copy(isLoading = false) }
+            }
+        }
+    }
+
+    private suspend fun loadImages(savedCurrentPage: Int) {
+        val files = fileVault.list(bookId)
+            .filter { it.contains("page_") }
+            .sorted()
+            .map { fileVault.absolutePath("$bookId/$it") }
+
+        val startPage = savedCurrentPage.coerceIn(0, (files.size - 1).coerceAtLeast(0))
+        _savedPage.value = startPage
+        _state.update {
+            it.copy(
+                imagePaths = files,
+                totalPages = files.size,
+                currentPage = startPage,
+                isPdf = false,
+                isLoading = false,
+            )
+        }
+    }
+
+    private suspend fun loadPdf(savedCurrentPage: Int) {
+        val data = withContext(Dispatchers.Default) {
+            fileVault.read("$bookId/source.pdf")
+        } ?: run {
+            _state.update { it.copy(isLoading = false) }
+            return
+        }
+
+        val renderer = withContext(Dispatchers.Default) {
+            createPdfRenderer(data)
+        } ?: run {
+            _state.update { it.copy(isLoading = false) }
+            return
+        }
+
+        pdfRenderer = renderer
+        val pageCount = renderer.pageCount
+        val startPage = savedCurrentPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+        _savedPage.value = startPage
+        _state.update {
+            it.copy(
+                totalPages = pageCount,
+                currentPage = startPage,
+                isPdf = true,
+                isLoading = false,
+            )
+        }
+    }
+
+    /** 按需渲染 PDF 单页，由 Composable 层调用 */
+    suspend fun renderPdfPage(pageIndex: Int, width: Int): ImageBitmap? =
+        withContext(Dispatchers.Default) {
+            pdfRenderer?.renderPage(pageIndex, width)
+        }
+
+    /** Pager 翻页回调，防抖 500ms 写入进度 */
+    fun onPageChanged(page: Int) {
+        val safePage = page.coerceIn(0, (_state.value.totalPages - 1).coerceAtLeast(0))
+        _state.update { it.copy(currentPage = safePage) }
+        saveJob?.cancel()
+        saveJob = viewModelScope.launch {
+            delay(500)
+            repository.updateProgress(
+                ProgressEntity(
+                    bookId = bookId,
+                    currentPage = safePage,
+                    totalPages = _state.value.totalPages,
+                    lastReadAt = currentTimeMillis(),
+                )
+            )
+        }
+    }
+
+    fun toggleChrome() {
+        _state.update { it.copy(isChromeVisible = !it.isChromeVisible) }
+    }
+
+    fun toggleDirection() {
+        _state.update { it.copy(isRtl = !it.isRtl) }
+    }
+
+    fun selectReadingMode(mode: MangaReadingMode) {
+        viewModelScope.launch {
+            preferencesRepository.setBookMode(bookId, mode)
+        }
+    }
+
+    fun useDefaultReadingMode() {
+        viewModelScope.launch {
+            preferencesRepository.clearBookMode(bookId)
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        pdfRenderer?.close()
+        pdfRenderer = null
+    }
+}
