@@ -2,9 +2,11 @@ package app.reader.navigation
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -15,6 +17,9 @@ sealed interface ReaderRoute
 
 @Serializable
 data object LibraryRoute : ReaderRoute
+
+@Serializable
+data object DiscoveryRoute : ReaderRoute
 
 @Serializable
 data object HistoryRoute : ReaderRoute
@@ -43,6 +48,13 @@ val topLevelDestinations: List<TopLevelDestination> = listOf(
         label = "书架",
         selectedIcon = Icons.Rounded.AutoStories,
         unselectedIcon = Icons.Outlined.AutoStories,
+    ),
+    TopLevelDestination(
+        routeClass = DiscoveryRoute::class,
+        route = DiscoveryRoute,
+        label = "发现",
+        selectedIcon = Icons.Rounded.Explore,
+        unselectedIcon = Icons.Outlined.Explore,
     ),
     TopLevelDestination(
         routeClass = HistoryRoute::class,

@@ -3,7 +3,7 @@
 > 本文件是项目的「架构北极星」。当上下文打满或新成员（含 AI Agent）介入时，先读这里。
 > 任何 PR 涉及【新增模块 / 新增 expect / 改变路由 / 改变表结构 / 引入新依赖】必须同步更新对应小节。
 
-最近更新：M5 完成（历史 / 书签 / 阅读器常亮与亮度 / Haptics / 错误恢复）
+最近更新：M6 Source 插件化（骨架）完成——统一 `BookSource` 接口 + `SourceRegistry` + 「发现」Tab + Mock 源，跑通发现→导入→阅读；另已修复 review 高优问题（iOS 亮度锁定、竖滚触感、设备控制偏好持久化）
 
 ---
 
@@ -36,7 +36,7 @@
 | 图片 | Coil 3 | 3.0.4 | KMP |
 | 持久化 | Room KMP | 2.7.1 | M1 落地，KSP 2.3.7 |
 | SQLite | SQLite Bundled | 2.5.0 | Room 底层引擎 |
-| 网络 | Ktor Client（计划） | 3.4+ | M6 引入 |
+| 网络 | Ktor Client（计划） | 3.4+ | M7 引入（M6 骨架不联网） |
 | 压缩包 | okio + 自实现 ZIP | — | M1 落地 |
 | EPUB | 自实现轻量解析（计划） | — | M1 引入 |
 | AGP | Android Gradle Plugin | 8.11.2 | compileSdk 36 |
@@ -77,16 +77,23 @@ composeApp/src/
 │  │   │   ├─ ImageFolderImporter.kt # 单图 + 多图批量导入
 │  │   │   ├─ TxtImporter.kt
 │  │   │   └─ BitmapEncoder.kt    # expect 位图编码
-│  │   └─ repository/
-│  │       ├─ BookRepository.kt
-│  │       ├─ MangaReaderPreferencesRepository.kt # 漫画阅读模式偏好
-│  │       ├─ NovelReaderPreferencesRepository.kt # 小说排版偏好
-│  │       └─ ReadingExperienceRepository.kt # 历史与书签体验聚合
+│  │   ├─ repository/
+│  │   │   ├─ BookRepository.kt
+│  │   │   ├─ MangaReaderPreferencesRepository.kt # 漫画阅读模式偏好
+│  │   │   ├─ NovelReaderPreferencesRepository.kt # 小说排版偏好
+│  │   │   ├─ ReadingExperienceRepository.kt # 历史与书签体验聚合
+│  │   │   └─ ReaderDeviceControlsRepository.kt # 阅读器常亮/亮度偏好（漫画小说共享、持久化）
+│  │   └─ source/                  # M6 书源插件化
+│  │       ├─ BookSource.kt        # 统一书源接口 + SourceKind + SourceBook/SourceContent
+│  │       ├─ SourceRegistry.kt    # 书源注册中心
+│  │       ├─ SourceImporter.kt    # 源内容 → ImportOrchestrator 落地
+│  │       └─ mock/                # MockNovelSource / MockMangaSource / SampleAssets
 │  ├─ di/                         # Koin 模块
 │  │   ├─ AppModule.kt
 │  │   ├─ DatabaseModule.kt
 │  │   ├─ ImportModule.kt
 │  │   ├─ RepositoryModule.kt
+│  │   ├─ SourceModule.kt          # M6 书源/注册中心/导入器
 │  │   └─ ViewModelModule.kt
 │  ├─ domain/
 │  │   └─ model/                  # Book, BookType, Chapter, ReadingProgress, MangaReadingMode, NovelReaderTheme
@@ -95,6 +102,10 @@ composeApp/src/
 │      │   ├─ LibraryScreen.kt    # FAB 菜单（导入文件 / 导入图片文件夹）
 │      │   ├─ LibraryViewModel.kt
 │      │   └─ component/BookCoverCard.kt
+│      ├─ discovery/              # 发现（M6）
+│      │   ├─ DiscoveryScreen.kt  # 源切换 + 搜索 + 目录网格 + 详情底部弹层导入
+│      │   ├─ DiscoveryViewModel.kt
+│      │   └─ component/SourceBookCard.kt
 │      ├─ history/                # 历史
 │      │   ├─ HistoryScreen.kt    # 最近阅读列表
 │      │   └─ HistoryViewModel.kt # 历史流与打开类型判断
@@ -162,6 +173,8 @@ flowchart LR
 |---|---|---|---|
 | `VideoEngine` | M8 | `AVPlayer` | ExoPlayer |
 
+> M6 Source 插件化**未新增任何 expect/actual**：Mock 源用 commonMain `Res.readBytes` 读取打包的内置示例资源（`composeResources/files/`），并用既有 `ImportOrchestrator` 落地，全部逻辑在 commonMain。
+
 ## 5. 数据库 Schema 概览（M1 落地）
 
 实体（Room KMP，`ReaderDatabase`）：
@@ -186,7 +199,7 @@ flowchart LR
 - [x] **M3 漫画阅读器 v2** · 2026-05-18 · 韩漫 LazyColumn 竖滚、双页 spread pager 自动两页切换、设置页全局默认模式、阅读器内单本模式覆盖、FileVault JSON 偏好持久化
 - [x] **M4 小说阅读器** · 2026-05-28 · TXT 正文加载、UTF-8/UTF-16/GB18030 编码兼容、按视口实时分页、字号 12–28、行距调节、米黄/夜间/OLED/护眼绿主题、章节标题识别与连续分页、字数百分比进度、进度防抖持久化
 - [x] **M5 体验完善** · 2026-05-29 · 历史列表、30 分钟阅读会话合并、漫画/小说书签切换、最近阅读排序、书架进度同步、阅读器常亮、自定义亮度、翻页轻触感与书签中触感、漫画/小说加载失败重试与返回恢复、PDF 单页渲染失败局部重试
-- [ ] **M6 Source 插件化** · `MangaSource/NovelSource` 注册中心 + 「发现」Tab + Mock 源
+- [x] **M6 Source 插件化（骨架）** · 2026-05-29 · 统一 `BookSource` 接口 + `SourceKind` + `SourceRegistry` 注册中心、「发现」Tab（源切换/搜索/详情导入/立即阅读）、MockNovel/MockManga 源、`SourceImporter` 复用导入流水线落地；纯内存无网络、不改 schema
 - [ ] **M7 真实站点接入** · 待用户提供清单
 - [ ] **（远期）M8 视频/动漫播放** · `expect VideoEngine`
 
@@ -233,6 +246,13 @@ flowchart LR
 | 2026-05-28 | M5 阅读器退出前 flush 未落库进度 | 翻页保存有 500ms debounce，返回或页面销毁前需要立即落库，避免快速退出丢失历史和进度 |
 | 2026-05-28 | M5 阅读器设备能力收敛为 `ReaderDeviceController` | 常亮、亮度和触感都依赖平台 UI API，用一个 expect/actual 控制器集中管理，避免 feature 层直接依赖 UIKit/Android Window |
 | 2026-05-29 | M5 错误恢复优先在阅读器边界收敛 | 漫画/小说加载失败、空内容和 PDF 单页渲染失败都属于用户可感知中断，先提供重试与返回路径，避免无限 loading 或无动作死路 |
+| 2026-05-29 | M5 设备控制偏好提升到 `ReaderDeviceControlsRepository` 共享持久化 | review 发现原实现在 Screen 层用 `rememberSaveable` 管理常亮/亮度、绕过 ViewModel/Repository 且漫画小说逐行重复（A1）；改为共享 Repository（FileVault JSON，同 M3/M4 策略）跨会话持久化，两端一致、消除重复 |
+| 2026-05-29 | 修复 iOS 亮度锁定 Bug：`SideEffect`→`LaunchedEffect` + iOS `null` 不干预 | review 发现 `ReaderDeviceEffect` 用无依赖 `SideEffect` 每帧写系统亮度，叠加 iOS 把 `setScreenBrightness(null)` 解释为"写回快照亮度"，导致未开自定义亮度时系统亮度被锁死、控制中心调不动（X1）；改为仅在状态变化时下发，iOS `null` 仅在曾覆盖过时恢复一次、之后不干预 |
+| 2026-05-29 | 韩漫竖滚模式不接翻页触感 | review 发现竖滚 `firstVisibleItemIndex` 连续变化会持续触发 `performHaptic(LIGHT)`、滚动时手机一直震（Q1）；触感仅保留给横翻/双页的离散翻页，竖滚走无触感的 `onPageChanged` |
+| 2026-05-29 | M6 骨架优先：仅 Mock 源、内存目录、复用导入流水线 | 用最小代价验证插件化闭环；不引入 Ktor、不改 schema，真实站点与导入去重/来源回链留 M7 |
+| 2026-05-29 | 统一 `BookSource` 接口 + `SourceKind`、`SourceContent` 密封类 | 漫画/小说源共用注册中心与发现页；密封类（Novel/Manga）在类型层面排除非法组合，并天然映射 `ImportOrchestrator` 的 import / importImages 两个入口 |
+| 2026-05-29 | Mock 漫画图片用 ImageMagick 生成的内置 `composeResources` PNG | commonMain `Res.readBytes` 运行时读取打包资源可靠，避免手写 PNG 编码器的出错风险；小说示例正文内置为字符串。导入后阅读器按 page_* 列举即可读 |
+| 2026-05-29 | 发现页补全错误态、导入反馈收敛为一次性事件 | M6 review 发现 `DiscoveryViewModel` 只有 loading/empty 两态、缺错误重试（M7 联网即无限转圈），且 `message`/`justImported` 分离管理会让「立即阅读」跳到与提示不一致的书、相同文案反馈丢失；补 try-catch + `errorMessage` + `retry()`（复用 `ReaderRecoveryState`），并合并为带 `seq` 的 `ImportFeedback` + 单一 `consumeFeedback()` |
 
 ## 9. 维护约定
 

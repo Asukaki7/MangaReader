@@ -25,6 +25,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import app.reader.feature.discovery.DiscoveryScreen
+import app.reader.feature.discovery.DiscoveryViewModel
 import app.reader.feature.history.HistoryScreen
 import app.reader.feature.history.HistoryViewModel
 import app.reader.feature.library.LibraryScreen
@@ -119,6 +121,14 @@ private fun ReaderNavHost(
         composable<LibraryRoute> {
             val viewModel = koinViewModel<LibraryViewModel>()
             LibraryScreen(
+                viewModel = viewModel,
+                onOpenManga = { id -> navController.navigate(MangaReaderRoute(id)) },
+                onOpenNovel = { id -> navController.navigate(NovelReaderRoute(id)) },
+            )
+        }
+        composable<DiscoveryRoute> {
+            val viewModel = koinViewModel<DiscoveryViewModel>()
+            DiscoveryScreen(
                 viewModel = viewModel,
                 onOpenManga = { id -> navController.navigate(MangaReaderRoute(id)) },
                 onOpenNovel = { id -> navController.navigate(NovelReaderRoute(id)) },

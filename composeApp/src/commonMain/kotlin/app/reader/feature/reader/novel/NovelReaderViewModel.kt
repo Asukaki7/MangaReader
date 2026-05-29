@@ -9,6 +9,8 @@ import app.reader.data.importer.currentTimeMillis
 import app.reader.data.repository.BookRepository
 import app.reader.data.repository.NovelReaderPreferences
 import app.reader.data.repository.NovelReaderPreferencesRepository
+import app.reader.data.repository.ReaderDeviceControls
+import app.reader.data.repository.ReaderDeviceControlsRepository
 import app.reader.data.repository.ReadingExperienceRepository
 import app.reader.domain.model.BookType
 import app.reader.domain.model.NovelReaderTheme
@@ -37,6 +39,7 @@ data class NovelReaderUiState(
     val isCurrentPageBookmarked: Boolean = false,
     val isLoading: Boolean = true,
     val errorMessage: String? = null,
+    val deviceControls: ReaderDeviceControls = ReaderDeviceControls(),
 )
 
 class NovelReaderViewModel(
@@ -45,6 +48,7 @@ class NovelReaderViewModel(
     private val fileVault: FileVault,
     private val preferencesRepository: NovelReaderPreferencesRepository,
     private val readingExperienceRepository: ReadingExperienceRepository,
+    private val deviceControlsRepository: ReaderDeviceControlsRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(NovelReaderUiState())
@@ -56,6 +60,7 @@ class NovelReaderViewModel(
 
     init {
         observePreferences()
+        observeDeviceControls()
         observeBookmarks()
         loadBook()
     }
@@ -66,6 +71,26 @@ class NovelReaderViewModel(
                 _state.update { it.copy(preferences = preferences) }
             }
         }
+    }
+
+    private fun observeDeviceControls() {
+        viewModelScope.launch {
+            deviceControlsRepository.observePreferences().collect { controls ->
+                _state.update { it.copy(deviceControls = controls) }
+            }
+        }
+    }
+
+    fun setKeepScreenOn(enabled: Boolean) {
+        viewModelScope.launch { deviceControlsRepository.setKeepScreenOn(enabled) }
+    }
+
+    fun setBrightnessOverrideEnabled(enabled: Boolean) {
+        viewModelScope.launch { deviceControlsRepository.setBrightnessOverrideEnabled(enabled) }
+    }
+
+    fun setBrightness(value: Float) {
+        viewModelScope.launch { deviceControlsRepository.setBrightness(value) }
     }
 
     private fun observeBookmarks() {

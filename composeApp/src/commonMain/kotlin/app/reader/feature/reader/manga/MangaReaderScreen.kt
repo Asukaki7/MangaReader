@@ -27,7 +27,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -68,14 +67,12 @@ fun MangaReaderScreen(
     val state by viewModel.state.collectAsState()
     val savedPage by viewModel.savedPage.collectAsState()
     val deviceController = rememberReaderDeviceController()
-    var keepScreenOn by rememberSaveable { mutableStateOf(true) }
-    var brightnessOverrideEnabled by rememberSaveable { mutableStateOf(false) }
-    var brightness by rememberSaveable { mutableStateOf(0.75f) }
+    val deviceControls = state.deviceControls
 
     ReaderDeviceEffect(
         controller = deviceController,
-        keepScreenOn = keepScreenOn,
-        brightnessOverride = if (brightnessOverrideEnabled) brightness else null,
+        keepScreenOn = deviceControls.keepScreenOn,
+        brightnessOverride = if (deviceControls.brightnessOverrideEnabled) deviceControls.brightness else null,
     )
 
     DisposableEffect(viewModel) {
@@ -116,7 +113,10 @@ fun MangaReaderScreen(
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        val onReaderPageChanged: (Int) -> Unit = { page ->
+        // 横翻 / 双页是离散翻页，每次翻页给一次轻触感；
+        // 韩漫竖滚是连续滚动，firstVisibleItemIndex 会持续变化，不接触感，
+        // 避免滚动时手机持续震动（修复 Q1）。
+        val onPagerPageChanged: (Int) -> Unit = { page ->
             deviceController.performHaptic(ReaderHapticType.LIGHT)
             viewModel.onPageChanged(page)
         }
@@ -126,19 +126,19 @@ fun MangaReaderScreen(
                 viewModel = viewModel,
                 state = state,
                 savedPage = savedPage,
-                onPageChanged = onReaderPageChanged,
+                onPageChanged = onPagerPageChanged,
             )
             MangaReadingMode.VERTICAL -> VerticalScrollReader(
                 viewModel = viewModel,
                 state = state,
                 savedPage = savedPage,
-                onPageChanged = onReaderPageChanged,
+                onPageChanged = viewModel::onPageChanged,
             )
             MangaReadingMode.DOUBLE_PAGE -> DoublePageReader(
                 viewModel = viewModel,
                 state = state,
                 savedPage = savedPage,
-                onPageChanged = onReaderPageChanged,
+                onPageChanged = onPagerPageChanged,
             )
         }
 
@@ -167,18 +167,15 @@ fun MangaReaderScreen(
                 visible = state.isChromeVisible,
                 currentPage = state.currentPage,
                 totalPages = state.totalPages,
-                keepScreenOn = keepScreenOn,
-                brightnessOverrideEnabled = brightnessOverrideEnabled,
-                brightness = brightness,
+                keepScreenOn = deviceControls.keepScreenOn,
+                brightnessOverrideEnabled = deviceControls.brightnessOverrideEnabled,
+                brightness = deviceControls.brightness,
                 onPageSlide = { page ->
                     viewModel.onPageChanged(page)
                 },
-                onKeepScreenOnChange = { keepScreenOn = it },
-                onBrightnessOverrideEnabledChange = { brightnessOverrideEnabled = it },
-                onBrightnessChange = {
-                    brightness = it
-                    brightnessOverrideEnabled = true
-                },
+                onKeepScreenOnChange = viewModel::setKeepScreenOn,
+                onBrightnessOverrideEnabledChange = viewModel::setBrightnessOverrideEnabled,
+                onBrightnessChange = viewModel::setBrightness,
             )
         }
     }

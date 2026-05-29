@@ -46,7 +46,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -92,15 +91,13 @@ fun NovelReaderScreen(
     var currentChapterTitle by remember { mutableStateOf("") }
     var percentText by remember { mutableStateOf("0%") }
     val deviceController = rememberReaderDeviceController()
-    var keepScreenOn by rememberSaveable { mutableStateOf(true) }
-    var brightnessOverrideEnabled by rememberSaveable { mutableStateOf(false) }
-    var brightness by rememberSaveable { mutableStateOf(0.75f) }
+    val deviceControls = state.deviceControls
     val hasReadableContent = !state.isLoading && state.errorMessage == null && state.text.isNotBlank()
 
     ReaderDeviceEffect(
         controller = deviceController,
-        keepScreenOn = keepScreenOn,
-        brightnessOverride = if (brightnessOverrideEnabled) brightness else null,
+        keepScreenOn = deviceControls.keepScreenOn,
+        brightnessOverride = if (deviceControls.brightnessOverrideEnabled) deviceControls.brightness else null,
     )
 
     DisposableEffect(viewModel) {
@@ -181,9 +178,9 @@ fun NovelReaderScreen(
                 percentText = percentText,
                 preferences = state.preferences,
                 palette = palette,
-                keepScreenOn = keepScreenOn,
-                brightnessOverrideEnabled = brightnessOverrideEnabled,
-                brightness = brightness,
+                keepScreenOn = deviceControls.keepScreenOn,
+                brightnessOverrideEnabled = deviceControls.brightnessOverrideEnabled,
+                brightness = deviceControls.brightness,
                 onToggleSettings = { settingsVisible = !settingsVisible },
                 onPageSlide = viewModel::onPageChanged,
                 onIncreaseFontSize = viewModel::increaseFontSize,
@@ -191,12 +188,9 @@ fun NovelReaderScreen(
                 onIncreaseLineHeight = viewModel::increaseLineHeight,
                 onDecreaseLineHeight = viewModel::decreaseLineHeight,
                 onSelectTheme = viewModel::setTheme,
-                onKeepScreenOnChange = { keepScreenOn = it },
-                onBrightnessOverrideEnabledChange = { brightnessOverrideEnabled = it },
-                onBrightnessChange = {
-                    brightness = it
-                    brightnessOverrideEnabled = true
-                },
+                onKeepScreenOnChange = viewModel::setKeepScreenOn,
+                onBrightnessOverrideEnabledChange = viewModel::setBrightnessOverrideEnabled,
+                onBrightnessChange = viewModel::setBrightness,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
