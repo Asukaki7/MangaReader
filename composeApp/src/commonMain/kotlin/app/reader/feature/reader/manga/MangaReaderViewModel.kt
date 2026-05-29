@@ -11,8 +11,9 @@ import app.reader.data.importer.currentTimeMillis
 import app.reader.data.repository.BookRepository
 import app.reader.data.repository.MangaReaderPreferencesRepository
 import app.reader.data.repository.ReadingExperienceRepository
-import app.reader.domain.model.MangaReadingMode
 import app.reader.domain.model.BookType
+import app.reader.domain.model.MangaReadingMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -37,6 +38,7 @@ data class MangaReaderUiState(
     val isCurrentPageBookmarked: Boolean = false,
     val isChromeVisible: Boolean = true,
     val isLoading: Boolean = true,
+    val errorMessage: String? = null,
     // IMAGE_FOLDER / CBZ: 绝对路径列表；PDF: 为空，走 renderPdfPage
     val imagePaths: List<String> = emptyList(),
     val isPdf: Boolean = false,
@@ -96,20 +98,36 @@ class MangaReaderViewModel(
 
     private fun loadBook() {
         viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    isLoading = true,
+                    errorMessage = null,
+                    totalPages = 0,
+                    imagePaths = emptyList(),
+                    isPdf = false,
+                )
+            }
             val book = repository.getBook(bookId) ?: run {
-                _state.update { it.copy(isLoading = false) }
+                showLoadError("找不到这本书")
                 return@launch
             }
-            _state.update { it.copy(bookTitle = book.title) }
 
-            // 恢复阅读进度
-            val progress = repository.observeProgress(bookId).first()
-            val savedCurrentPage = progress?.currentPage ?: 0
+            try {
+                _state.update { it.copy(bookTitle = book.title) }
 
-            when (book.type) {
-                BookType.PDF -> loadPdf(savedCurrentPage)
-                BookType.IMAGE_FOLDER, BookType.CBZ -> loadImages(savedCurrentPage)
-                else -> _state.update { it.copy(isLoading = false) }
+                // 恢复阅读进度
+                val progress = repository.observeProgress(bookId).first()
+                val savedCurrentPage = progress?.currentPage ?: 0
+
+                when (book.type) {
+                    BookType.PDF -> loadPdf(savedCurrentPage)
+                    BookType.IMAGE_FOLDER, BookType.CBZ -> loadImages(savedCurrentPage)
+                    else -> showLoadError("当前文件不是漫画格式")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showLoadError(e.message ?: "漫画加载失败，请重试")
             }
         }
     }
@@ -119,6 +137,11 @@ class MangaReaderViewModel(
             .filter { it.contains("page_") }
             .sorted()
             .map { fileVault.absolutePath("$bookId/$it") }
+
+        if (files.isEmpty()) {
+            showLoadError("找不到可显示的图片页面")
+            return
+        }
 
         val startPage = savedCurrentPage.coerceIn(0, (files.size - 1).coerceAtLeast(0))
         _savedPage.value = startPage
@@ -130,6 +153,7 @@ class MangaReaderViewModel(
                 isCurrentPageBookmarked = startPage in bookmarkedPages.value,
                 isPdf = false,
                 isLoading = false,
+                errorMessage = null,
             )
         }
     }
@@ -138,19 +162,25 @@ class MangaReaderViewModel(
         val data = withContext(Dispatchers.Default) {
             fileVault.read("$bookId/source.pdf")
         } ?: run {
-            _state.update { it.copy(isLoading = false) }
+            showLoadError("找不到 PDF 源文件")
             return
         }
 
         val renderer = withContext(Dispatchers.Default) {
             createPdfRenderer(data)
         } ?: run {
-            _state.update { it.copy(isLoading = false) }
+            showLoadError("PDF 文件无法打开")
             return
         }
 
         pdfRenderer = renderer
         val pageCount = renderer.pageCount
+        if (pageCount <= 0) {
+            renderer.close()
+            pdfRenderer = null
+            showLoadError("PDF 没有可显示的页面")
+            return
+        }
         val startPage = savedCurrentPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
         _savedPage.value = startPage
         _state.update {
@@ -160,6 +190,7 @@ class MangaReaderViewModel(
                 isCurrentPageBookmarked = startPage in bookmarkedPages.value,
                 isPdf = true,
                 isLoading = false,
+                errorMessage = null,
             )
         }
     }
@@ -167,8 +198,30 @@ class MangaReaderViewModel(
     /** 按需渲染 PDF 单页，由 Composable 层调用 */
     suspend fun renderPdfPage(pageIndex: Int, width: Int): ImageBitmap? =
         withContext(Dispatchers.Default) {
-            pdfRenderer?.renderPage(pageIndex, width)
+            try {
+                pdfRenderer?.renderPage(pageIndex, width)
+            } catch (_: Exception) {
+                null
+            }
         }
+
+    fun retryLoad() {
+        pdfRenderer?.close()
+        pdfRenderer = null
+        loadBook()
+    }
+
+    private fun showLoadError(message: String) {
+        _state.update {
+            it.copy(
+                isLoading = false,
+                errorMessage = message,
+                totalPages = 0,
+                imagePaths = emptyList(),
+                isPdf = false,
+            )
+        }
+    }
 
     /** Pager 翻页回调，防抖 500ms 写入进度 */
     fun onPageChanged(page: Int) {

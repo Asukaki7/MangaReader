@@ -69,6 +69,7 @@ import app.reader.data.repository.NovelReaderPreferences
 import app.reader.domain.model.NovelReaderTheme
 import app.reader.domain.model.label
 import app.reader.feature.reader.component.ReadingDeviceControls
+import app.reader.feature.reader.component.ReaderRecoveryState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -94,6 +95,7 @@ fun NovelReaderScreen(
     var keepScreenOn by rememberSaveable { mutableStateOf(true) }
     var brightnessOverrideEnabled by rememberSaveable { mutableStateOf(false) }
     var brightness by rememberSaveable { mutableStateOf(0.75f) }
+    val hasReadableContent = !state.isLoading && state.errorMessage == null && state.text.isNotBlank()
 
     ReaderDeviceEffect(
         controller = deviceController,
@@ -118,18 +120,22 @@ fun NovelReaderScreen(
                 )
             }
             state.errorMessage != null -> {
-                Text(
-                    text = state.errorMessage.orEmpty(),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = palette.content,
+                ReaderRecoveryState(
+                    title = "小说加载失败",
+                    message = state.errorMessage.orEmpty(),
+                    contentColor = palette.content,
+                    onRetry = viewModel::retryLoad,
+                    onBack = { viewModel.closeReader(onClose) },
                     modifier = Modifier.align(Alignment.Center),
                 )
             }
             state.text.isBlank() -> {
-                Text(
-                    text = "没有可显示的正文",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = palette.content,
+                ReaderRecoveryState(
+                    title = "没有可显示的正文",
+                    message = "文件内容为空或无法解析为正文。",
+                    contentColor = palette.content,
+                    onRetry = viewModel::retryLoad,
+                    onBack = { viewModel.closeReader(onClose) },
                     modifier = Modifier.align(Alignment.Center),
                 )
             }
@@ -153,49 +159,51 @@ fun NovelReaderScreen(
             }
         }
 
-        NovelTopBar(
-            visible = chromeVisible,
-            title = state.bookTitle,
-            chapterTitle = currentChapterTitle,
-            isBookmarked = state.isCurrentPageBookmarked,
-            palette = palette,
-            onBack = { viewModel.closeReader(onClose) },
-            onToggleBookmark = {
-                deviceController.performHaptic(ReaderHapticType.MEDIUM)
-                viewModel.toggleBookmark()
-            },
-        )
+        if (hasReadableContent) {
+            NovelTopBar(
+                visible = chromeVisible,
+                title = state.bookTitle,
+                chapterTitle = currentChapterTitle,
+                isBookmarked = state.isCurrentPageBookmarked,
+                palette = palette,
+                onBack = { viewModel.closeReader(onClose) },
+                onToggleBookmark = {
+                    deviceController.performHaptic(ReaderHapticType.MEDIUM)
+                    viewModel.toggleBookmark()
+                },
+            )
 
-        NovelBottomBar(
-            visible = chromeVisible,
-            settingsVisible = settingsVisible,
-            currentPage = state.currentPage,
-            totalPages = state.totalPages,
-            percentText = percentText,
-            preferences = state.preferences,
-            palette = palette,
-            keepScreenOn = keepScreenOn,
-            brightnessOverrideEnabled = brightnessOverrideEnabled,
-            brightness = brightness,
-            onToggleSettings = { settingsVisible = !settingsVisible },
-            onPageSlide = viewModel::onPageChanged,
-            onIncreaseFontSize = viewModel::increaseFontSize,
-            onDecreaseFontSize = viewModel::decreaseFontSize,
-            onIncreaseLineHeight = viewModel::increaseLineHeight,
-            onDecreaseLineHeight = viewModel::decreaseLineHeight,
-            onSelectTheme = viewModel::setTheme,
-            onKeepScreenOnChange = { keepScreenOn = it },
-            onBrightnessOverrideEnabledChange = { brightnessOverrideEnabled = it },
-            onBrightnessChange = {
-                brightness = it
-                brightnessOverrideEnabled = true
-            },
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
+            NovelBottomBar(
+                visible = chromeVisible,
+                settingsVisible = settingsVisible,
+                currentPage = state.currentPage,
+                totalPages = state.totalPages,
+                percentText = percentText,
+                preferences = state.preferences,
+                palette = palette,
+                keepScreenOn = keepScreenOn,
+                brightnessOverrideEnabled = brightnessOverrideEnabled,
+                brightness = brightness,
+                onToggleSettings = { settingsVisible = !settingsVisible },
+                onPageSlide = viewModel::onPageChanged,
+                onIncreaseFontSize = viewModel::increaseFontSize,
+                onDecreaseFontSize = viewModel::decreaseFontSize,
+                onIncreaseLineHeight = viewModel::increaseLineHeight,
+                onDecreaseLineHeight = viewModel::decreaseLineHeight,
+                onSelectTheme = viewModel::setTheme,
+                onKeepScreenOnChange = { keepScreenOn = it },
+                onBrightnessOverrideEnabledChange = { brightnessOverrideEnabled = it },
+                onBrightnessChange = {
+                    brightness = it
+                    brightnessOverrideEnabled = true
+                },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
     }
 
-    LaunchedEffect(chromeVisible, settingsVisible) {
-        if (chromeVisible && !settingsVisible) {
+    LaunchedEffect(hasReadableContent, chromeVisible, settingsVisible) {
+        if (hasReadableContent && chromeVisible && !settingsVisible) {
             delay(NOVEL_CHROME_AUTO_HIDE_MS)
             chromeVisible = false
         }

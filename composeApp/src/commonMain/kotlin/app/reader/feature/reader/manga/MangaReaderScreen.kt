@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -14,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,6 +42,7 @@ import app.reader.core.ReaderDeviceEffect
 import app.reader.core.ReaderHapticType
 import app.reader.core.rememberReaderDeviceController
 import app.reader.domain.model.MangaReadingMode
+import app.reader.feature.reader.component.ReaderRecoveryState
 import app.reader.feature.reader.manga.component.ReaderBottomBar
 import app.reader.feature.reader.manga.component.ReaderTopBar
 import app.reader.feature.reader.manga.component.ZoomableImage
@@ -50,6 +53,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 
 private const val CHROME_AUTO_HIDE_MS = 3000L
+
+private sealed interface PdfPageRenderState {
+    data object Loading : PdfPageRenderState
+    data object Failed : PdfPageRenderState
+    data class Success(val bitmap: ImageBitmap) : PdfPageRenderState
+}
 
 @Composable
 fun MangaReaderScreen(
@@ -80,9 +89,28 @@ fun MangaReaderScreen(
         return
     }
 
+    state.errorMessage?.let { message ->
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            ReaderRecoveryState(
+                title = "漫画加载失败",
+                message = message,
+                contentColor = Color.White,
+                onRetry = viewModel::retryLoad,
+                onBack = { viewModel.closeReader(onClose) },
+            )
+        }
+        return
+    }
+
     if (state.totalPages == 0) {
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-            Text("没有可显示的页面", color = Color.White, style = MaterialTheme.typography.bodyLarge)
+            ReaderRecoveryState(
+                title = "没有可显示的页面",
+                message = "文件内容为空或页面文件不可读。",
+                contentColor = Color.White,
+                onRetry = viewModel::retryLoad,
+                onBack = { viewModel.closeReader(onClose) },
+            )
         }
         return
     }
@@ -378,9 +406,21 @@ private fun PdfPage(
     contentScale: ContentScale,
 ) {
     var widthPx by remember { mutableStateOf(1080) }
+    var renderAttempt by remember(pageIndex, widthPx) { mutableStateOf(0) }
 
-    val bitmap by produceState<ImageBitmap?>(null, pageIndex, widthPx) {
-        value = viewModel.renderPdfPage(pageIndex, widthPx)
+    val renderState by produceState<PdfPageRenderState>(
+        PdfPageRenderState.Loading,
+        pageIndex,
+        widthPx,
+        renderAttempt,
+    ) {
+        value = PdfPageRenderState.Loading
+        val bitmap = viewModel.renderPdfPage(pageIndex, widthPx)
+        value = if (bitmap != null) {
+            PdfPageRenderState.Success(bitmap)
+        } else {
+            PdfPageRenderState.Failed
+        }
     }
 
     Box(
@@ -389,21 +429,36 @@ private fun PdfPage(
             .onSizeChanged { widthPx = it.width.coerceAtLeast(1) },
         contentAlignment = Alignment.Center,
     ) {
-        val bmp = bitmap
-        if (bmp != null) {
-            val imageModifier = if (contentScale == ContentScale.FillWidth) {
-                Modifier.fillMaxWidth()
-            } else {
-                Modifier.fillMaxSize()
+        when (val state = renderState) {
+            PdfPageRenderState.Loading -> CircularProgressIndicator(color = Color.White)
+            PdfPageRenderState.Failed -> {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = "页面渲染失败",
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Button(onClick = { renderAttempt++ }) {
+                        Text("重试")
+                    }
+                }
             }
-            Image(
-                bitmap = bmp,
-                contentDescription = "第 ${pageIndex + 1} 页",
-                modifier = imageModifier,
-                contentScale = contentScale,
-            )
-        } else {
-            CircularProgressIndicator(color = Color.White)
+            is PdfPageRenderState.Success -> {
+                val imageModifier = if (contentScale == ContentScale.FillWidth) {
+                    Modifier.fillMaxWidth()
+                } else {
+                    Modifier.fillMaxSize()
+                }
+                Image(
+                    bitmap = state.bitmap,
+                    contentDescription = "第 ${pageIndex + 1} 页",
+                    modifier = imageModifier,
+                    contentScale = contentScale,
+                )
+            }
         }
     }
 }

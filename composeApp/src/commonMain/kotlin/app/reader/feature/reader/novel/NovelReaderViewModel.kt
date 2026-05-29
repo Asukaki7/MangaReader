@@ -12,6 +12,7 @@ import app.reader.data.repository.NovelReaderPreferencesRepository
 import app.reader.data.repository.ReadingExperienceRepository
 import app.reader.domain.model.BookType
 import app.reader.domain.model.NovelReaderTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -81,38 +82,66 @@ class NovelReaderViewModel(
 
     private fun loadBook() {
         viewModelScope.launch {
-            val book = repository.getBook(bookId) ?: run {
-                _state.update {
-                    it.copy(isLoading = false, errorMessage = "找不到这本书")
-                }
-                return@launch
-            }
-            if (book.type != BookType.TXT && book.type != BookType.EPUB) {
-                _state.update {
-                    it.copy(isLoading = false, errorMessage = "当前文件不是小说格式")
-                }
-                return@launch
-            }
-
-            val bytes = fileVault.read(book.filePath) ?: run {
-                _state.update {
-                    it.copy(isLoading = false, errorMessage = "找不到小说正文文件")
-                }
-                return@launch
-            }
-            val savedPage = repository.observeProgress(bookId).first()?.currentPage ?: 0
-            val decodedText = decodeNovelText(bytes)
             _state.update {
                 it.copy(
-                    bookTitle = book.title,
-                    text = decodedText.text.normalizeNovelText(),
-                    currentPage = savedPage,
-                    isCurrentPageBookmarked = savedPage in bookmarkedPages.value,
-                    hasKnownCharacterOffset = false,
-                    isLoading = false,
+                    isLoading = true,
                     errorMessage = null,
+                    text = "",
+                    totalPages = 0,
                 )
             }
+
+            try {
+                val book = repository.getBook(bookId) ?: run {
+                    showLoadError("找不到这本书")
+                    return@launch
+                }
+                if (book.type != BookType.TXT && book.type != BookType.EPUB) {
+                    showLoadError("当前文件不是小说格式")
+                    return@launch
+                }
+
+                val bytes = fileVault.read(book.filePath) ?: run {
+                    showLoadError("找不到小说正文文件")
+                    return@launch
+                }
+                val savedPage = repository.observeProgress(bookId).first()?.currentPage ?: 0
+                val decodedText = decodeNovelText(bytes).text.normalizeNovelText()
+                if (decodedText.isBlank()) {
+                    showLoadError("没有可显示的正文")
+                    return@launch
+                }
+                _state.update {
+                    it.copy(
+                        bookTitle = book.title,
+                        text = decodedText,
+                        currentPage = savedPage,
+                        isCurrentPageBookmarked = savedPage in bookmarkedPages.value,
+                        hasKnownCharacterOffset = false,
+                        isLoading = false,
+                        errorMessage = null,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showLoadError(e.message ?: "小说加载失败，请重试")
+            }
+        }
+    }
+
+    fun retryLoad() {
+        loadBook()
+    }
+
+    private fun showLoadError(message: String) {
+        _state.update {
+            it.copy(
+                isLoading = false,
+                errorMessage = message,
+                text = "",
+                totalPages = 0,
+            )
         }
     }
 
