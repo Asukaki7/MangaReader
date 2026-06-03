@@ -1,5 +1,7 @@
 package app.reader.data.source
 
+import app.reader.domain.model.SourceKind
+
 /**
  * 书源注册中心：内存持有全部书源，按类别 / id 查询。
  *

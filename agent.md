@@ -59,7 +59,8 @@ composeApp/src/
 │  ├─ designsystem/               # 主题、色板、字体、组件库
 │  │   ├─ Theme.kt
 │  │   ├─ Color.kt
-│  │   └─ Type.kt
+│  │   ├─ Type.kt
+│  │   └─ CoverCard.kt            # 书架/发现页共用封面网格卡片骨架
 │  ├─ navigation/                 # NavHost、路由、底栏
 │  │   ├─ Routes.kt
 │  │   └─ RootNav.kt
@@ -78,13 +79,14 @@ composeApp/src/
 │  │   │   ├─ TxtImporter.kt
 │  │   │   └─ BitmapEncoder.kt    # expect 位图编码
 │  │   ├─ repository/
+│  │   │   ├─ JsonPreferencesRepository.kt # FileVault JSON 偏好仓库泛型基类
 │  │   │   ├─ BookRepository.kt
 │  │   │   ├─ MangaReaderPreferencesRepository.kt # 漫画阅读模式偏好
 │  │   │   ├─ NovelReaderPreferencesRepository.kt # 小说排版偏好
 │  │   │   ├─ ReadingExperienceRepository.kt # 历史与书签体验聚合
 │  │   │   └─ ReaderDeviceControlsRepository.kt # 阅读器常亮/亮度偏好（漫画小说共享、持久化）
 │  │   └─ source/                  # M6 书源插件化
-│  │       ├─ BookSource.kt        # 统一书源接口 + SourceKind + SourceBook/SourceContent
+│  │       ├─ BookSource.kt        # 统一书源接口 + SourceContent（SingleFile/ImagePages）
 │  │       ├─ SourceRegistry.kt    # 书源注册中心
 │  │       ├─ SourceImporter.kt    # 源内容 → ImportOrchestrator 落地
 │  │       └─ mock/                # MockNovelSource / MockMangaSource / SampleAssets
@@ -96,7 +98,7 @@ composeApp/src/
 │  │   ├─ SourceModule.kt          # M6 书源/注册中心/导入器
 │  │   └─ ViewModelModule.kt
 │  ├─ domain/
-│  │   └─ model/                  # Book, BookType, Chapter, ReadingProgress, MangaReadingMode, NovelReaderTheme
+│  │   └─ model/                  # Book, BookType, Chapter, ReadingProgress, MangaReadingMode, NovelReaderTheme, SourceBook/SourceKind
 │  └─ feature/
 │      ├─ library/                # 书架
 │      │   ├─ LibraryScreen.kt    # FAB 菜单（导入文件 / 导入图片文件夹）
@@ -253,6 +255,7 @@ flowchart LR
 | 2026-05-29 | 统一 `BookSource` 接口 + `SourceKind`、`SourceContent` 密封类 | 漫画/小说源共用注册中心与发现页；密封类（Novel/Manga）在类型层面排除非法组合，并天然映射 `ImportOrchestrator` 的 import / importImages 两个入口 |
 | 2026-05-29 | Mock 漫画图片用 ImageMagick 生成的内置 `composeResources` PNG | commonMain `Res.readBytes` 运行时读取打包资源可靠，避免手写 PNG 编码器的出错风险；小说示例正文内置为字符串。导入后阅读器按 page_* 列举即可读 |
 | 2026-05-29 | 发现页补全错误态、导入反馈收敛为一次性事件 | M6 review 发现 `DiscoveryViewModel` 只有 loading/empty 两态、缺错误重试（M7 联网即无限转圈），且 `message`/`justImported` 分离管理会让「立即阅读」跳到与提示不一致的书、相同文案反馈丢失；补 try-catch + `errorMessage` + `retry()`（复用 `ReaderRecoveryState`），并合并为带 `seq` 的 `ImportFeedback` + 单一 `consumeFeedback()` |
+| 2026-06-03 | M6 结构债清理（为 M7 联网铺路） | review 标记的可扩展性/复用项：①`SourceBook`/`SourceKind` 移到 `domain/model`，修正 feature→domain→data 依赖方向（`BookSource` 接口与 `SourceContent` 留在 data）；②`SourceContent` 由按阅读类别（Novel/Manga）改为按 payload 形态（`SingleFile`/`ImagePages`），与 `SourceBook.kind` 解耦，未来 EPUB/PDF 无需新增分支；③三个偏好仓库抽 `JsonPreferencesRepository<T>` 泛型基类，收敛 json/mutex/ensureLoaded/update 模板；④书架/发现页封面卡抽 `designsystem/CoverCard` 骨架，统一圆角/比例/标题排版，消除重复 |
 
 ## 9. 维护约定
 

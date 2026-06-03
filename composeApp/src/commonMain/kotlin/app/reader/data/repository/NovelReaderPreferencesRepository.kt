@@ -2,17 +2,8 @@ package app.reader.data.repository
 
 import app.reader.core.FileVault
 import app.reader.domain.model.NovelReaderTheme
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
+import kotlinx.serialization.serializer
 
 private const val NOVEL_PREFERENCES_PATH = "_settings/novel_reader_preferences.json"
 private const val MIN_FONT_SIZE_SP = 12
@@ -28,21 +19,13 @@ data class NovelReaderPreferences(
 )
 
 class NovelReaderPreferencesRepository(
-    private val fileVault: FileVault,
+    fileVault: FileVault,
+) : JsonPreferencesRepository<NovelReaderPreferences>(
+    fileVault = fileVault,
+    path = NOVEL_PREFERENCES_PATH,
+    serializer = serializer(),
+    default = NovelReaderPreferences(),
 ) {
-    private val json = Json {
-        encodeDefaults = true
-        ignoreUnknownKeys = true
-    }
-    private val mutex = Mutex()
-    private val preferencesState = MutableStateFlow(NovelReaderPreferences())
-    private var loaded = false
-
-    fun observePreferences(): Flow<NovelReaderPreferences> = flow {
-        ensureLoaded()
-        emitAll(preferencesState.asStateFlow())
-    }
-
     suspend fun setFontSize(sizeSp: Int) {
         update { preferences ->
             preferences.copy(fontSizeSp = sizeSp.coerceIn(MIN_FONT_SIZE_SP, MAX_FONT_SIZE_SP))
@@ -57,35 +40,5 @@ class NovelReaderPreferencesRepository(
 
     suspend fun setTheme(theme: NovelReaderTheme) {
         update { preferences -> preferences.copy(theme = theme) }
-    }
-
-    private suspend fun ensureLoaded() {
-        if (loaded) return
-        mutex.withLock {
-            if (loaded) return@withLock
-            preferencesState.value = readPreferences()
-            loaded = true
-        }
-    }
-
-    private suspend fun update(
-        transform: (NovelReaderPreferences) -> NovelReaderPreferences,
-    ) {
-        mutex.withLock {
-            if (!loaded) {
-                preferencesState.value = readPreferences()
-                loaded = true
-            }
-            val next = transform(preferencesState.value)
-            fileVault.write(NOVEL_PREFERENCES_PATH, json.encodeToString(next).encodeToByteArray())
-            preferencesState.value = next
-        }
-    }
-
-    private suspend fun readPreferences(): NovelReaderPreferences {
-        val bytes = fileVault.read(NOVEL_PREFERENCES_PATH) ?: return NovelReaderPreferences()
-        return runCatching {
-            json.decodeFromString<NovelReaderPreferences>(bytes.decodeToString())
-        }.getOrDefault(NovelReaderPreferences())
     }
 }

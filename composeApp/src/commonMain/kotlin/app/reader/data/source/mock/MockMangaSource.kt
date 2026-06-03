@@ -1,9 +1,9 @@
 package app.reader.data.source.mock
 
 import app.reader.data.source.BookSource
-import app.reader.data.source.SourceBook
 import app.reader.data.source.SourceContent
-import app.reader.data.source.SourceKind
+import app.reader.domain.model.SourceBook
+import app.reader.domain.model.SourceKind
 import mangareader.composeapp.generated.resources.Res
 
 /**
@@ -39,6 +39,6 @@ class MockMangaSource : BookSource {
             val fileName = "page_${(index + 1).toString().padStart(2, '0')}.png"
             fileName to Res.readBytes(path)
         }
-        return SourceContent.Manga(title = book.title, pages = pages)
+        return SourceContent.ImagePages(title = book.title, pages = pages)
     }
 }

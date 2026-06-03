@@ -3,10 +3,10 @@ package app.reader.feature.discovery
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.reader.data.source.BookSource
-import app.reader.data.source.SourceBook
 import app.reader.data.source.SourceImporter
-import app.reader.data.source.SourceKind
 import app.reader.data.source.SourceRegistry
+import app.reader.domain.model.SourceBook
+import app.reader.domain.model.SourceKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow

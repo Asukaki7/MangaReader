@@ -42,8 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import app.reader.data.source.SourceBook
-import app.reader.data.source.SourceKind
+import app.reader.domain.model.SourceBook
+import app.reader.domain.model.SourceKind
 import app.reader.feature.discovery.component.SourceBookCard
 import app.reader.feature.reader.component.ReaderRecoveryState
 

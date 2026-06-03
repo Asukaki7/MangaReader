@@ -1,9 +1,9 @@
 package app.reader.data.source.mock
 
 import app.reader.data.source.BookSource
-import app.reader.data.source.SourceBook
 import app.reader.data.source.SourceContent
-import app.reader.data.source.SourceKind
+import app.reader.domain.model.SourceBook
+import app.reader.domain.model.SourceKind
 
 /**
  * Mock 小说源：内置 2 本示例小说，正文来自 [SampleAssets]，全程无网络。
@@ -47,7 +47,7 @@ class MockNovelSource : BookSource {
             "n1" -> SampleAssets.novelGazetteer
             else -> SampleAssets.novelStarlog
         }
-        return SourceContent.Novel(
+        return SourceContent.SingleFile(
             fileName = "${book.title}.txt",
             bytes = text.encodeToByteArray(),
         )

@@ -1,38 +1,24 @@
 package app.reader.data.source
 
-/** 源提供的内容类别，决定一键导入时走哪条落地路径（漫画走图片、小说走文本）。 */
-enum class SourceKind { MANGA, NOVEL }
+import app.reader.domain.model.SourceBook
+import app.reader.domain.model.SourceKind
 
 /**
- * 「发现」页中的一本书，仅包含元数据，不含正文/图片字节。
+ * 可落地为本地书籍的内容字节，按 **payload 形态** 建模（而非阅读类别）。
  *
- * @param sourceId 所属书源的 id
- * @param id 在该源内的唯一标识
- * @param coverResource 内置 Compose Resource 路径（如 "files/manga_sample/page_01.png"），可空；
- *        发现页用它显示封面，缺失时回退占位图标。
- */
-data class SourceBook(
-    val sourceId: String,
-    val id: String,
-    val title: String,
-    val author: String? = null,
-    val summary: String? = null,
-    val coverResource: String? = null,
-    val kind: SourceKind,
-)
-
-/**
- * 可落地为本地书籍的内容字节。
+ * 阅读类别（漫画/小说）已由 [SourceBook.kind] 表达；此处只关心"怎么落地"：
+ * - [SingleFile]：单个文件（txt/epub/pdf/cbz 等，由 [app.reader.data.importer.ImportOrchestrator]
+ *   按扩展名分发到对应 importer）。
+ * - [ImagePages]：有序图片页集合（漫画图片夹）。
  *
- * 用密封接口区分漫画/小说，在类型层面排除非法组合，并天然对应
- * [app.reader.data.importer.ImportOrchestrator] 的两个入口（import / importImages）。
+ * 这样未来接 EPUB 小说、PDF 漫画都落入 [SingleFile]，无需新增分支。
  */
 sealed interface SourceContent {
-    /** 小说：单个文本文件的字节 + 文件名（必须以 .txt 结尾，命中 TxtImporter）。 */
-    data class Novel(val fileName: String, val bytes: ByteArray) : SourceContent
+    /** 单文件内容；[fileName] 的扩展名决定 importer 路由（如 .txt → TxtImporter）。 */
+    data class SingleFile(val fileName: String, val bytes: ByteArray) : SourceContent
 
-    /** 漫画：按页顺序排列的 (文件名, 字节) 列表 + 书名；文件名建议 page_01.png 零填充以保证页序。 */
-    data class Manga(val title: String, val pages: List<Pair<String, ByteArray>>) : SourceContent
+    /** 有序图片页；[pages] 为 (文件名, 字节)，文件名建议 page_01.png 零填充以保证页序。 */
+    data class ImagePages(val title: String, val pages: List<Pair<String, ByteArray>>) : SourceContent
 }
 
 /**
