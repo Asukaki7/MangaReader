@@ -107,7 +107,9 @@ composeApp/src/
 │      ├─ discovery/              # 发现（M6）
 │      │   ├─ DiscoveryScreen.kt  # 源切换 + 搜索 + 目录网格 + 详情底部弹层导入
 │      │   ├─ DiscoveryViewModel.kt
-│      │   └─ component/SourceBookCard.kt
+│      │   └─ component/
+│      │       ├─ SourceBookCard.kt # 发现页书目卡片（复用 CoverCard）
+│      │       └─ SourceCover.kt    # 封面渲染：真实图(decodeToImageBitmap) / 首字 monogram 兜底
 │      ├─ history/                # 历史
 │      │   ├─ HistoryScreen.kt    # 最近阅读列表
 │      │   └─ HistoryViewModel.kt # 历史流与打开类型判断
@@ -256,6 +258,7 @@ flowchart LR
 | 2026-05-29 | Mock 漫画图片用 ImageMagick 生成的内置 `composeResources` PNG | commonMain `Res.readBytes` 运行时读取打包资源可靠，避免手写 PNG 编码器的出错风险；小说示例正文内置为字符串。导入后阅读器按 page_* 列举即可读 |
 | 2026-05-29 | 发现页补全错误态、导入反馈收敛为一次性事件 | M6 review 发现 `DiscoveryViewModel` 只有 loading/empty 两态、缺错误重试（M7 联网即无限转圈），且 `message`/`justImported` 分离管理会让「立即阅读」跳到与提示不一致的书、相同文案反馈丢失；补 try-catch + `errorMessage` + `retry()`（复用 `ReaderRecoveryState`），并合并为带 `seq` 的 `ImportFeedback` + 单一 `consumeFeedback()` |
 | 2026-06-03 | M6 结构债清理（为 M7 联网铺路） | review 标记的可扩展性/复用项：①`SourceBook`/`SourceKind` 移到 `domain/model`，修正 feature→domain→data 依赖方向（`BookSource` 接口与 `SourceContent` 留在 data）；②`SourceContent` 由按阅读类别（Novel/Manga）改为按 payload 形态（`SingleFile`/`ImagePages`），与 `SourceBook.kind` 解耦，未来 EPUB/PDF 无需新增分支；③三个偏好仓库抽 `JsonPreferencesRepository<T>` 泛型基类，收敛 json/mutex/ensureLoaded/update 模板；④书架/发现页封面卡抽 `designsystem/CoverCard` 骨架，统一圆角/比例/标题排版，消除重复 |
+| 2026-06-03 | M6 发现页可见内容优化：渲染真实封面 + 丰富目录 | `coverResource` 此前是死字段（建模并打包 PNG 却只显示占位图标）；新增 `SourceCover` 用 `Res.readBytes` + `decodeToImageBitmap` 渲染漫画真实封面，小说无封面则按标题哈希生成"首字 + 渐变底" monogram 封面，网格整齐有质感；详情弹层加封面预览。`MockNovelSource` 改 `SampleAssets.sampleNovels` 数据驱动并补到 4 本，`fetchContent` 未知 id 显式报错（修掉 review 标记的 `when(id)` 静默兜底）。封面解码走纯 Compose，不依赖 Coil 对 compose-resource URI 的支持 |
 
 ## 9. 维护约定
 

@@ -6,14 +6,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
@@ -41,10 +44,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import app.reader.domain.model.SourceBook
 import app.reader.domain.model.SourceKind
 import app.reader.feature.discovery.component.SourceBookCard
+import app.reader.feature.discovery.component.SourceCover
 import app.reader.feature.reader.component.ReaderRecoveryState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -141,7 +146,7 @@ fun DiscoveryScreen(
                             SourceBookCard(
                                 title = book.title,
                                 author = book.author,
-                                kind = book.kind,
+                                coverResource = book.coverResource,
                                 onClick = { selectedBook = book },
                             )
                         }
@@ -165,13 +170,25 @@ fun DiscoveryScreen(
                     .padding(bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(detail.title, style = MaterialTheme.typography.titleLarge)
-                detail.author?.let {
-                    Text(
-                        text = "作者：$it",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    SourceCover(
+                        title = detail.title,
+                        coverResource = detail.coverResource,
+                        modifier = Modifier
+                            .width(96.dp)
+                            .aspectRatio(0.7f)
+                            .clip(RoundedCornerShape(8.dp)),
                     )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(detail.title, style = MaterialTheme.typography.titleLarge)
+                        detail.author?.let {
+                            Text(
+                                text = "作者：$it",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
                 detail.summary?.let {
                     Text(it, style = MaterialTheme.typography.bodyMedium)

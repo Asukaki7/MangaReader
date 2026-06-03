@@ -6,7 +6,7 @@ import app.reader.domain.model.SourceBook
 import app.reader.domain.model.SourceKind
 
 /**
- * Mock 小说源：内置 2 本示例小说，正文来自 [SampleAssets]，全程无网络。
+ * Mock 小说源：书目与正文由 [SampleAssets.sampleNovels] 数据驱动，全程无网络。
  *
  * 导入时把正文字符串编码为 UTF-8 字节、文件名以 .txt 结尾，交给 TxtImporter 落地。
  */
@@ -15,24 +15,18 @@ class MockNovelSource : BookSource {
     override val name: String = "示例小说源"
     override val kind: SourceKind = SourceKind.NOVEL
 
-    private val books: List<SourceBook> = listOf(
+    private val novelsById = SampleAssets.sampleNovels.associateBy { it.id }
+
+    private val books: List<SourceBook> = SampleAssets.sampleNovels.map { novel ->
         SourceBook(
             sourceId = id,
-            id = "n1",
-            title = "山海拾遗",
-            author = "佚名",
-            summary = "演示用的志怪短篇，含三章，用于验证章节识别与连续分页。",
+            id = novel.id,
+            title = novel.title,
+            author = novel.author,
+            summary = novel.summary,
             kind = SourceKind.NOVEL,
-        ),
-        SourceBook(
-            sourceId = id,
-            id = "n2",
-            title = "星轨日记",
-            author = "佚名",
-            summary = "科幻随笔，演示小说阅读器的排版、主题与进度。",
-            kind = SourceKind.NOVEL,
-        ),
-    )
+        )
+    }
 
     override suspend fun catalog(): List<SourceBook> = books
 
@@ -43,13 +37,12 @@ class MockNovelSource : BookSource {
         }
 
     override suspend fun fetchContent(book: SourceBook): SourceContent {
-        val text = when (book.id) {
-            "n1" -> SampleAssets.novelGazetteer
-            else -> SampleAssets.novelStarlog
-        }
+        // 未知 id 显式报错，而非静默落到某本书的正文。
+        val novel = novelsById[book.id]
+            ?: error("未找到示例小说：${book.id}")
         return SourceContent.SingleFile(
-            fileName = "${book.title}.txt",
-            bytes = text.encodeToByteArray(),
+            fileName = "${novel.title}.txt",
+            bytes = novel.body.encodeToByteArray(),
         )
     }
 }
