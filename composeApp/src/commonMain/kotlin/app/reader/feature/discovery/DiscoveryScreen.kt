@@ -13,8 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,6 +40,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -135,20 +138,45 @@ fun DiscoveryScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    else -> LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
-                        contentPadding = PaddingValues(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        items(state.books, key = { "${it.sourceId}:${it.id}" }) { book ->
-                            SourceBookCard(
-                                title = book.title,
-                                author = book.author,
-                                coverResource = book.coverResource,
-                                onClick = { selectedBook = book },
-                            )
+                    else -> {
+                        val gridState = rememberLazyGridState()
+                        // 滚动接近底部时加载下一页（仅分页源生效，loadMore 内部自守卫）。
+                        val shouldLoadMore by remember {
+                            derivedStateOf {
+                                val info = gridState.layoutInfo
+                                info.totalItemsCount > 0 &&
+                                    (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 4
+                            }
+                        }
+                        LaunchedEffect(shouldLoadMore) {
+                            if (shouldLoadMore) viewModel.loadMore()
+                        }
+                        LazyVerticalGrid(
+                            state = gridState,
+                            columns = GridCells.Fixed(3),
+                            contentPadding = PaddingValues(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            items(state.books, key = { "${it.sourceId}:${it.id}" }) { book ->
+                                SourceBookCard(
+                                    title = book.title,
+                                    author = book.author,
+                                    cover = book.cover,
+                                    onClick = { selectedBook = book },
+                                )
+                            }
+                            if (state.isLoadingMore) {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CircularProgressIndicator()
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -173,7 +201,7 @@ fun DiscoveryScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     SourceCover(
                         title = detail.title,
-                        coverResource = detail.coverResource,
+                        cover = detail.cover,
                         modifier = Modifier
                             .width(96.dp)
                             .aspectRatio(0.7f)

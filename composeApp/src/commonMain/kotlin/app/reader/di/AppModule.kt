@@ -15,6 +15,7 @@ fun initKoin(configure: KoinApplication.() -> Unit = {}) {
         configure()
         modules(
             coreModule,
+            networkModule,
             databaseModule,
             repositoryModule,
             importModule,

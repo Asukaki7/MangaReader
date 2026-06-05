@@ -36,7 +36,8 @@
 | 图片 | Coil 3 | 3.0.4 | KMP |
 | 持久化 | Room KMP | 2.7.1 | M1 落地，KSP 2.3.7 |
 | SQLite | SQLite Bundled | 2.5.0 | Room 底层引擎 |
-| 网络 | Ktor Client（计划） | 3.4+ | M7 引入（M6 骨架不联网） |
+| 网络 | Ktor Client | 3.4.2 | M7 落地（Android OkHttp / iOS Darwin 引擎，引擎走平台依赖自动发现） |
+| 远程图片 | Coil 3 + coil-network-ktor3 | 3.0.4 | M7 接入网络封面 |
 | 压缩包 | okio + 自实现 ZIP | — | M1 落地 |
 | EPUB | 自实现轻量解析（计划） | — | M1 引入 |
 | AGP | Android Gradle Plugin | 8.11.2 | compileSdk 36 |
@@ -55,7 +56,8 @@ composeApp/src/
 │  │   ├─ FileVault.kt            # expect 文件存储
 │  │   ├─ PdfRenderer.kt          # expect PDF 渲染
 │  │   ├─ NovelTextDecoder.kt     # expect TXT 编码探测与解码
-│  │   └─ ReaderDeviceController.kt # expect 阅读器常亮/亮度/Haptics
+│  │   ├─ ReaderDeviceController.kt # expect 阅读器常亮/亮度/Haptics
+│  │   └─ network/HttpClientFactory.kt # buildHttpClient（Ktor，M7，引擎自动发现）
 │  ├─ designsystem/               # 主题、色板、字体、组件库
 │  │   ├─ Theme.kt
 │  │   ├─ Color.kt
@@ -85,20 +87,22 @@ composeApp/src/
 │  │   │   ├─ NovelReaderPreferencesRepository.kt # 小说排版偏好
 │  │   │   ├─ ReadingExperienceRepository.kt # 历史与书签体验聚合
 │  │   │   └─ ReaderDeviceControlsRepository.kt # 阅读器常亮/亮度偏好（漫画小说共享、持久化）
-│  │   └─ source/                  # M6 书源插件化
-│  │       ├─ BookSource.kt        # 统一书源接口 + SourceContent（SingleFile/ImagePages）
+│  │   └─ source/                  # 书源插件化（M6 骨架 / M7 远程源）
+│  │       ├─ BookSource.kt        # 统一书源接口 + SourceContent（SingleFile/ImagePages）+ PagedBookSource/SourcePage
 │  │       ├─ SourceRegistry.kt    # 书源注册中心
 │  │       ├─ SourceImporter.kt    # 源内容 → ImportOrchestrator 落地
-│  │       └─ mock/                # MockNovelSource / MockMangaSource / SampleAssets
+│  │       ├─ mock/                # MockNovelSource / MockMangaSource / SampleAssets
+│  │       └─ remote/              # GutendexApi + DTO / GutendexSource（M7 古登堡公有领域小说源）
 │  ├─ di/                         # Koin 模块
 │  │   ├─ AppModule.kt
 │  │   ├─ DatabaseModule.kt
 │  │   ├─ ImportModule.kt
+│  │   ├─ NetworkModule.kt         # M7 全局 HttpClient
 │  │   ├─ RepositoryModule.kt
-│  │   ├─ SourceModule.kt          # M6 书源/注册中心/导入器
+│  │   ├─ SourceModule.kt          # 书源/注册中心/导入器（M7 追加 Gutendex）
 │  │   └─ ViewModelModule.kt
 │  ├─ domain/
-│  │   └─ model/                  # Book, BookType, Chapter, ReadingProgress, MangaReadingMode, NovelReaderTheme, SourceBook/SourceKind
+│  │   └─ model/                  # Book, BookType, Chapter, ReadingProgress, MangaReadingMode, NovelReaderTheme, SourceBook/SourceKind/CoverRef
 │  └─ feature/
 │      ├─ library/                # 书架
 │      │   ├─ LibraryScreen.kt    # FAB 菜单（导入文件 / 导入图片文件夹）
@@ -109,7 +113,7 @@ composeApp/src/
 │      │   ├─ DiscoveryViewModel.kt
 │      │   └─ component/
 │      │       ├─ SourceBookCard.kt # 发现页书目卡片（复用 CoverCard）
-│      │       └─ SourceCover.kt    # 封面渲染：真实图(decodeToImageBitmap) / 首字 monogram 兜底
+│      │       └─ SourceCover.kt    # 封面渲染：远程图(Coil) / 打包图(decodeToImageBitmap) / 首字 monogram 兜底
 │      ├─ history/                # 历史
 │      │   ├─ HistoryScreen.kt    # 最近阅读列表
 │      │   └─ HistoryViewModel.kt # 历史流与打开类型判断
@@ -178,6 +182,8 @@ flowchart LR
 | `VideoEngine` | M8 | `AVPlayer` | ExoPlayer |
 
 > M6 Source 插件化**未新增任何 expect/actual**：Mock 源用 commonMain `Res.readBytes` 读取打包的内置示例资源（`composeResources/files/`），并用既有 `ImportOrchestrator` 落地，全部逻辑在 commonMain。
+>
+> M7 网络层**同样未新增 expect/actual**：Ktor `HttpClient { }` 从 classpath 自动发现引擎——androidMain 提供 `ktor-client-okhttp`、iosMain 提供 `ktor-client-darwin`，`buildHttpClient()` 全在 commonMain。
 
 ## 5. 数据库 Schema 概览（M1 落地）
 
@@ -204,7 +210,8 @@ flowchart LR
 - [x] **M4 小说阅读器** · 2026-05-28 · TXT 正文加载、UTF-8/UTF-16/GB18030 编码兼容、按视口实时分页、字号 12–28、行距调节、米黄/夜间/OLED/护眼绿主题、章节标题识别与连续分页、字数百分比进度、进度防抖持久化
 - [x] **M5 体验完善** · 2026-05-29 · 历史列表、30 分钟阅读会话合并、漫画/小说书签切换、最近阅读排序、书架进度同步、阅读器常亮、自定义亮度、翻页轻触感与书签中触感、漫画/小说加载失败重试与返回恢复、PDF 单页渲染失败局部重试
 - [x] **M6 Source 插件化（骨架）** · 2026-05-29 · 统一 `BookSource` 接口 + `SourceKind` + `SourceRegistry` 注册中心、「发现」Tab（源切换/搜索/详情导入/立即阅读）、MockNovel/MockManga 源、`SourceImporter` 复用导入流水线落地；纯内存无网络、不改 schema
-- [ ] **M7 真实站点接入** · 待用户提供清单
+- [x] **M7 真实站点接入（首个远程源）** · 2026-06-04 · Ktor 3.4.2 网络层（HttpClientFactory + NetworkModule）、`PagedBookSource`/`SourcePage` 分页能力、`CoverRef`(Bundled/Remote) 封面抽象 + 远程封面 Coil 渲染、Gutendex 古登堡公有领域小说源（搜索/分页/下载 .txt + 去 Gutenberg 协议头尾）、发现页搜索防抖 + 下拉加载更多；复用 M6 错误态/重试与导入流水线
+- [ ] **（后续）M7+ 更多源** · OPDS（Komga/Kavita，漫画合规路径）/ 下载去重与来源回链（需 schema 字段）
 - [ ] **（远期）M8 视频/动漫播放** · `expect VideoEngine`
 
 ## 7. 设计语言
@@ -259,6 +266,8 @@ flowchart LR
 | 2026-05-29 | 发现页补全错误态、导入反馈收敛为一次性事件 | M6 review 发现 `DiscoveryViewModel` 只有 loading/empty 两态、缺错误重试（M7 联网即无限转圈），且 `message`/`justImported` 分离管理会让「立即阅读」跳到与提示不一致的书、相同文案反馈丢失；补 try-catch + `errorMessage` + `retry()`（复用 `ReaderRecoveryState`），并合并为带 `seq` 的 `ImportFeedback` + 单一 `consumeFeedback()` |
 | 2026-06-03 | M6 结构债清理（为 M7 联网铺路） | review 标记的可扩展性/复用项：①`SourceBook`/`SourceKind` 移到 `domain/model`，修正 feature→domain→data 依赖方向（`BookSource` 接口与 `SourceContent` 留在 data）；②`SourceContent` 由按阅读类别（Novel/Manga）改为按 payload 形态（`SingleFile`/`ImagePages`），与 `SourceBook.kind` 解耦，未来 EPUB/PDF 无需新增分支；③三个偏好仓库抽 `JsonPreferencesRepository<T>` 泛型基类，收敛 json/mutex/ensureLoaded/update 模板；④书架/发现页封面卡抽 `designsystem/CoverCard` 骨架，统一圆角/比例/标题排版，消除重复 |
 | 2026-06-03 | M6 发现页可见内容优化：渲染真实封面 + 丰富目录 | `coverResource` 此前是死字段（建模并打包 PNG 却只显示占位图标）；新增 `SourceCover` 用 `Res.readBytes` + `decodeToImageBitmap` 渲染漫画真实封面，小说无封面则按标题哈希生成"首字 + 渐变底" monogram 封面，网格整齐有质感；详情弹层加封面预览。`MockNovelSource` 改 `SampleAssets.sampleNovels` 数据驱动并补到 4 本，`fetchContent` 未知 id 显式报错（修掉 review 标记的 `when(id)` 静默兜底）。封面解码走纯 Compose，不依赖 Coil 对 compose-resource URI 的支持 |
+| 2026-06-04 | M7 首个真实远程源选 Gutendex（Project Gutenberg）而非 MangaDex/ppcat | 拒绝逆向 ppcat 加密 store（闭源 App 逆向 + 盗版源站）；MangaDex 内容为未授权汉化、属同性质灰区；Gutendex 公有领域零版权风险、无 auth、纯 .txt 直喂现有小说管线，让 M7 聚焦网络层本身。漫画的合规路径是 OPDS→自建 Komga，列为后续 |
+| 2026-06-04 | M7 网络层 source-agnostic：Ktor 引擎走平台依赖、不加 expect | `HttpClient { }` 从 classpath 自动发现引擎（Android OkHttp / iOS Darwin），`buildHttpClient()` 全在 commonMain；锁 Ktor 3.4.2（成熟稳定、规避 iOS klib ABI 风险）。封面引用抽象为 `CoverRef`(Bundled/Remote) 以统一打包资源与远程 URL；分页用可选 `PagedBookSource` 能力接口（Mock 不实现即单页，Gutendex 实现即下拉加载）；搜索 350ms 防抖避免每键一请求；Gutendex 下载链接 http→https 重写规避 Android 明文策略/iOS ATS；导入按 id 重取 formats（避免 SourceBook 携带源特定下载字段） |
 
 ## 9. 维护约定
 

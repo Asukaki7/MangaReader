@@ -16,6 +16,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import app.reader.domain.model.CoverRef
+import coil3.compose.AsyncImage
 import mangareader.composeapp.generated.resources.Res
 import org.jetbrains.compose.resources.decodeToImageBitmap
 
@@ -30,32 +32,45 @@ private val monogramColors = listOf(
 )
 
 /**
- * 发现页封面：有内置封面资源（漫画）则解码渲染真实图片，
- * 无封面（小说）则按标题生成"首字 + 渐变底"的 monogram 封面，保证网格整齐有质感。
+ * 发现页封面：
+ * - [CoverRef.Remote]：Coil 加载远程图片（背景透出底色作占位）。
+ * - [CoverRef.Bundled]：解码打包资源渲染。
+ * - null：按标题生成"首字 + 渐变底"的 monogram 封面。
  */
 @Composable
 fun SourceCover(
     title: String,
-    coverResource: String?,
+    cover: CoverRef?,
     modifier: Modifier = Modifier,
 ) {
-    val bitmap by produceState<ImageBitmap?>(null, coverResource) {
-        value = coverResource?.let { path ->
-            runCatching { Res.readBytes(path).decodeToImageBitmap() }.getOrNull()
-        }
+    when (cover) {
+        is CoverRef.Remote -> AsyncImage(
+            model = cover.url,
+            contentDescription = title,
+            modifier = modifier,
+            contentScale = ContentScale.Crop,
+        )
+        is CoverRef.Bundled -> BundledCover(title = title, path = cover.path, modifier = modifier)
+        null -> MonogramCover(title = title, modifier = modifier)
     }
+}
 
+@Composable
+private fun BundledCover(title: String, path: String, modifier: Modifier) {
+    val bitmap by produceState<ImageBitmap?>(null, path) {
+        value = runCatching { Res.readBytes(path).decodeToImageBitmap() }.getOrNull()
+    }
     val bmp = bitmap
-    when {
-        bmp != null -> Image(
+    if (bmp != null) {
+        Image(
             bitmap = bmp,
             contentDescription = title,
             modifier = modifier,
             contentScale = ContentScale.Crop,
         )
-        // 有封面但仍在解码：纯色占位，避免先闪一下 monogram 再切到图片。
-        coverResource != null -> Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant))
-        else -> MonogramCover(title = title, modifier = modifier)
+    } else {
+        // 解码中：纯色占位，避免闪一下再切到图片。
+        Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant))
     }
 }
 

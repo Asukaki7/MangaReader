@@ -2,6 +2,7 @@ package app.reader.data.source.mock
 
 import app.reader.data.source.BookSource
 import app.reader.data.source.SourceContent
+import app.reader.domain.model.CoverRef
 import app.reader.domain.model.SourceBook
 import app.reader.domain.model.SourceKind
 import mangareader.composeapp.generated.resources.Res
@@ -24,7 +25,7 @@ class MockMangaSource : BookSource {
             title = "色谱漫游",
             author = "佚名",
             summary = "6 页彩色示例漫画，用于验证发现 → 导入 → 漫画阅读器翻页的完整链路。",
-            coverResource = SampleAssets.MANGA_COVER,
+            cover = CoverRef.Bundled(SampleAssets.MANGA_COVER),
             kind = SourceKind.MANGA,
         ),
     )

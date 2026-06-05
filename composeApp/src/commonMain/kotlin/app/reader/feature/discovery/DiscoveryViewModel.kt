@@ -3,17 +3,22 @@ package app.reader.feature.discovery
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.reader.data.source.BookSource
+import app.reader.data.source.PagedBookSource
 import app.reader.data.source.SourceImporter
+import app.reader.data.source.SourcePage
 import app.reader.data.source.SourceRegistry
 import app.reader.domain.model.SourceBook
 import app.reader.domain.model.SourceKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+private const val SEARCH_DEBOUNCE_MS = 350L
 
 /** 发现页顶部的源切换项。 */
 data class SourceTab(
@@ -47,6 +52,7 @@ data class DiscoveryUiState(
     val query: String = "",
     val books: List<SourceBook> = emptyList(),
     val isLoading: Boolean = false,
+    val isLoadingMore: Boolean = false,
     val errorMessage: String? = null,
     val importingBookId: String? = null,
     val pendingFeedback: ImportFeedback? = null,
@@ -67,6 +73,9 @@ class DiscoveryViewModel(
     val state: StateFlow<DiscoveryUiState> = _state.asStateFlow()
 
     private var loadJob: Job? = null
+    private var loadMoreJob: Job? = null
+    private var queryJob: Job? = null
+    private var nextToken: String? = null
     private var feedbackSeq = 0L
 
     init {
@@ -79,13 +88,19 @@ class DiscoveryViewModel(
 
     fun selectSource(sourceId: String) {
         if (sourceId == _state.value.selectedSourceId) return
+        queryJob?.cancel()
         _state.update { it.copy(selectedSourceId = sourceId, query = "") }
         refresh()
     }
 
     fun onQueryChange(query: String) {
         _state.update { it.copy(query = query) }
-        refresh()
+        // 防抖：避免每次按键都打一次网络请求。
+        queryJob?.cancel()
+        queryJob = viewModelScope.launch {
+            delay(SEARCH_DEBOUNCE_MS)
+            refresh()
+        }
     }
 
     /** 重新加载当前源目录，错误态「重试」调用。 */
@@ -94,30 +109,58 @@ class DiscoveryViewModel(
     private fun refresh() {
         val source = currentSource() ?: return
         val query = _state.value.query
+        loadMoreJob?.cancel()
         loadJob?.cancel()
+        nextToken = null
         loadJob = viewModelScope.launch {
-            _state.update { it.copy(isLoading = true, errorMessage = null) }
-            val outcome = runCatching {
-                if (query.isBlank()) source.catalog() else source.search(query)
-            }
+            _state.update { it.copy(isLoading = true, isLoadingMore = false, errorMessage = null) }
+            val outcome = runCatching { loadFirstPage(source, query) }
             outcome.fold(
-                onSuccess = { result ->
-                    _state.update { it.copy(books = result, isLoading = false, errorMessage = null) }
+                onSuccess = { page ->
+                    nextToken = page.nextToken
+                    _state.update { it.copy(books = page.books, isLoading = false, errorMessage = null) }
                 },
                 onFailure = { error ->
                     // 取消属正常控制流（切源/连续输入会 cancel 旧任务），不当作错误展示。
                     if (error is CancellationException) throw error
                     _state.update {
-                        it.copy(
-                            books = emptyList(),
-                            isLoading = false,
-                            errorMessage = error.message ?: "加载失败，请重试",
-                        )
+                        it.copy(books = emptyList(), isLoading = false, errorMessage = friendlyError(error))
                     }
                 },
             )
         }
     }
+
+    /** 滚动到底部时由 Screen 调用；非分页源或无更多页时静默 no-op。 */
+    fun loadMore() {
+        val source = currentSource() as? PagedBookSource ?: return
+        val token = nextToken ?: return
+        if (loadMoreJob?.isActive == true || _state.value.isLoading) return
+        val query = _state.value.query
+        loadMoreJob = viewModelScope.launch {
+            _state.update { it.copy(isLoadingMore = true) }
+            val outcome = runCatching { source.loadPage(query, token) }
+            outcome.fold(
+                onSuccess = { page ->
+                    nextToken = page.nextToken
+                    _state.update { it.copy(books = it.books + page.books, isLoadingMore = false) }
+                },
+                onFailure = { error ->
+                    if (error is CancellationException) throw error
+                    // 加载更多失败：保留已加载内容，仅停转圈。
+                    _state.update { it.copy(isLoadingMore = false) }
+                },
+            )
+        }
+    }
+
+    private suspend fun loadFirstPage(source: BookSource, query: String): SourcePage =
+        if (source is PagedBookSource) {
+            source.loadPage(query, null)
+        } else {
+            val books = if (query.isBlank()) source.catalog() else source.search(query)
+            SourcePage(books)
+        }
 
     fun importBook(book: SourceBook) {
         if (_state.value.importingBookId != null) return
@@ -137,9 +180,12 @@ class DiscoveryViewModel(
                     )
                 },
                 onFailure = { error ->
+                    if (error is CancellationException) throw error
+                    // 自定义错误（如"没有可用的纯文本格式"）直接透传；网络等异常给友好文案。
+                    val msg = (error as? IllegalStateException)?.message ?: "导入失败，请检查网络后重试"
                     ImportFeedback(
                         seq = feedbackSeq++,
-                        message = error.message ?: "导入失败",
+                        message = msg,
                         imported = null,
                     )
                 },
@@ -154,4 +200,7 @@ class DiscoveryViewModel(
 
     private fun currentSource(): BookSource? =
         _state.value.selectedSourceId?.let { registry.byId(it) }
+
+    private fun friendlyError(error: Throwable): String =
+        "网络请求失败，请检查网络后重试"
 }

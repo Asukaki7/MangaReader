@@ -25,7 +25,7 @@ sealed interface SourceContent {
  * 统一书源接口。
  *
  * M6 骨架阶段仅有 Mock 实现，数据全部来自内存/内置资源，不涉及网络；
- * M7 接入真实站点时由各站点实现本接口并注册到 [SourceRegistry]。
+ * M7 起接入真实远程源（如 Gutendex），由各源实现本接口并注册到 [SourceRegistry]。
  */
 interface BookSource {
     val id: String
@@ -38,6 +38,22 @@ interface BookSource {
     /** 按关键词搜索；Mock 实现可在 catalog 上做本地包含匹配。 */
     suspend fun search(query: String): List<SourceBook>
 
-    /** 拉取某本书的可落地内容；Mock 走内置资源 / 程序生成。 */
+    /** 拉取某本书的可落地内容；Mock 走内置资源 / 程序生成，远程源走网络下载。 */
     suspend fun fetchContent(book: SourceBook): SourceContent
+}
+
+/** 一页书目结果 + 下一页游标（[nextToken] 为 null 表示没有更多）。 */
+data class SourcePage(
+    val books: List<SourceBook>,
+    val nextToken: String? = null,
+)
+
+/**
+ * 支持分页的书源（可选能力）。
+ *
+ * 发现页检测到此能力时启用"下拉加载更多"，否则按 [BookSource.catalog]/[BookSource.search] 单页展示。
+ */
+interface PagedBookSource : BookSource {
+    /** 加载一页；[query] 为空表示目录浏览；[nextToken] 为上一页返回的游标，null 表示首页。 */
+    suspend fun loadPage(query: String, nextToken: String?): SourcePage
 }

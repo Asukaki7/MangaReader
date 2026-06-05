@@ -10,18 +10,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.reader.designsystem.CoverCard
+import app.reader.domain.model.CoverRef
 
 /**
  * 发现页书目卡片。
  *
- * 复用 [CoverCard] 骨架，封面交给 [SourceCover]：漫画渲染真实封面、小说生成首字封面。
+ * 复用 [CoverCard] 骨架，封面交给 [SourceCover]：远程图 / 打包图 / 首字 monogram。
  * 导入后阅读器封面走本地 vault 路径，与此处发现页封面互不影响。
  */
 @Composable
 fun SourceBookCard(
     title: String,
     author: String?,
-    coverResource: String?,
+    cover: CoverRef?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -47,7 +48,7 @@ fun SourceBookCard(
     ) {
         SourceCover(
             title = title,
-            coverResource = coverResource,
+            cover = cover,
             modifier = Modifier.fillMaxSize(),
         )
     }
