@@ -11,7 +11,12 @@
       "Bash(JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-21.jdk/Contents/Home JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-21.jdk/Contents/Home ./gradlew :composeApp:compileKotlinIosSimulatorArm64)",
       "Bash(JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-21.jdk/Contents/Home ./gradlew :composeApp:compileDebugKotlinAndroid)",
       "Bash(JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-21.jdk/Contents/Home ./gradlew :composeApp:compileKotlinIosSimulatorArm64 :composeApp:compileDebugKotlinAndroid)",
-      "Bash(JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-21.jdk/Contents/Home ./gradlew :composeApp:dependencies --configuration iosSimulatorArm64CompileKlibs)"
+      "Bash(JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-21.jdk/Contents/Home ./gradlew :composeApp:dependencies --configuration iosSimulatorArm64CompileKlibs)",
+      "Bash(grep -i \"\\\\.kt$\")",
+      "Bash(./gradlew :composeApp:compileDebugKotlinAndroid)",
+      "Bash(JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-21.jdk/Contents/Home ./gradlew :composeApp:compileDebugKotlinAndroid :composeApp:compileKotlinIosSimulatorArm64)",
+      "Bash(mkdir -p /Users/asukaki/code/Daily/MangaReader/review)",
+      "Bash(mkdir -p /Users/asukaki/code/Daily/MangaReader/iosApp/.claude/commands)"
     ]
   }
 }
