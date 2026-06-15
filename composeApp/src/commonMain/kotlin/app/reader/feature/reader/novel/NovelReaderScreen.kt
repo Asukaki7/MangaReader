@@ -45,6 +45,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -75,10 +76,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 private const val NOVEL_CHROME_AUTO_HIDE_MS = 3500L
 private const val PAGINATION_CHUNK_SIZE = 1800
+private const val NOVEL_PAGE_CACHE_AHEAD = 20
 
 @Composable
 fun NovelReaderScreen(
@@ -146,10 +149,7 @@ fun NovelReaderScreen(
                     onTap = { chromeVisible = !chromeVisible },
                     onPageCountChanged = viewModel::onPageCountChanged,
                     onPageChanged = { page, offset -> viewModel.onPageChanged(page, offset) },
-                    onUserPageChanged = { page, offset ->
-                        deviceController.performHaptic(ReaderHapticType.LIGHT)
-                        viewModel.onPageChanged(page, offset)
-                    },
+                    onUserPageChanged = { page, offset -> viewModel.onPageChanged(page, offset) },
                     onReadingMetaChanged = { chapterTitle, percent ->
                         currentChapterTitle = chapterTitle
                         percentText = percent
@@ -231,14 +231,14 @@ private fun NovelPagedContent(
     ) {
         val widthPx = constraints.maxWidth
         val heightPx = constraints.maxHeight
-        val pages = remember(
+        val pagination = remember(
             state.text,
             widthPx,
             heightPx,
             state.preferences.fontSizeSp,
             state.preferences.lineHeightMultiplier,
         ) {
-            paginateNovelText(
+            NovelPaginationCache(
                 text = state.text,
                 textMeasurer = textMeasurer,
                 textStyle = textStyle,
@@ -246,58 +246,75 @@ private fun NovelPagedContent(
                 heightPx = heightPx,
             )
         }
-        val pageCount = pages.size.coerceAtLeast(1)
-        val initialPage = state.currentPage.coerceIn(0, pageCount - 1)
+        val pageCount = pagination.displayPageCount()
+        val requestedInitialPage = state.currentPage.coerceAtLeast(0)
+        val initialPage = requestedInitialPage.coerceIn(0, pageCount - 1)
         val pagerState = rememberPagerState(initialPage = initialPage) { pageCount }
 
-        LaunchedEffect(pageCount) {
-            onPageCountChanged(pageCount)
-            if (pagerState.currentPage >= pageCount) {
-                pagerState.scrollToPage(pageCount - 1)
+        LaunchedEffect(pagination, requestedInitialPage) {
+            pagination.ensureWindow(requestedInitialPage)
+            onPageCountChanged(pagination.displayPageCount())
+        }
+
+        LaunchedEffect(pageCount, pagination.isComplete) {
+            val displayPageCount = pagination.displayPageCount()
+            onPageCountChanged(displayPageCount)
+            if (pagerState.currentPage >= displayPageCount) {
+                pagerState.scrollToPage(displayPageCount - 1)
             }
         }
 
-        LaunchedEffect(state.currentPage, pages, state.text) {
-            val page = pages.getOrNull(state.currentPage.coerceIn(0, pageCount - 1))
+        LaunchedEffect(state.currentPage, pagination.knownPageCount, pagination.isComplete, state.text) {
+            pagination.ensureWindow(state.currentPage)
+            val page = pagination.pageAt(state.currentPage.coerceIn(0, pagination.lastKnownPageIndex()))
             val percent = if (page != null && state.text.isNotEmpty()) {
                 "${(page.end.toFloat() / state.text.length.toFloat() * 100f).coerceIn(0f, 100f).roundToInt()}%"
             } else {
                 "0%"
             }
             onReadingMetaChanged(page?.chapterTitle.orEmpty(), percent)
+            onPageCountChanged(pagination.displayPageCount())
         }
 
         LaunchedEffect(
             state.currentPage,
             state.currentCharacterOffset,
             state.hasKnownCharacterOffset,
-            pages,
+            pagination,
         ) {
             val targetPage = if (state.hasKnownCharacterOffset) {
-                pages.pageIndexForOffset(state.currentCharacterOffset)
+                pagination.pageIndexForOffset(state.currentCharacterOffset)
             } else {
-                state.currentPage.coerceIn(0, pageCount - 1)
+                state.currentPage.coerceAtLeast(0)
             }
-            if (pagerState.currentPage != targetPage && !pagerState.isScrollInProgress) {
-                pagerState.scrollToPage(targetPage)
+            pagination.ensureWindow(targetPage)
+            val safeTarget = targetPage.coerceIn(0, pagination.lastKnownPageIndex())
+            if (pagerState.currentPage != safeTarget && !pagerState.isScrollInProgress) {
+                pagerState.scrollToPage(safeTarget)
             }
-            val page = pages.getOrNull(targetPage)
+            val page = pagination.pageAt(safeTarget)
             if (page != null && (
-                    state.currentPage != targetPage ||
+                    state.currentPage != safeTarget ||
                         state.currentCharacterOffset != page.start ||
                         !state.hasKnownCharacterOffset
                 )
             ) {
-                onPageChanged(targetPage, page.start)
+                onPageChanged(safeTarget, page.start)
             }
         }
 
-        LaunchedEffect(pagerState, pageCount) {
+        LaunchedEffect(pagerState, pagination) {
             snapshotFlow { pagerState.settledPage }
                 .distinctUntilChanged()
                 .drop(1)
                 .collectLatest { page ->
-                    onUserPageChanged(page, pages.getOrNull(page)?.start ?: 0)
+                    pagination.ensureWindow(page)
+                    val safePage = page.coerceIn(0, pagination.lastKnownPageIndex())
+                    val pageData = pagination.pageAt(safePage)
+                    if (pageData != null) {
+                        onUserPageChanged(safePage, pageData.start)
+                        onPageCountChanged(pagination.displayPageCount())
+                    }
                 }
         }
 
@@ -310,12 +327,24 @@ private fun NovelPagedContent(
                 },
             key = { it },
         ) { page ->
-            Text(
-                text = pages.getOrNull(page)?.text.orEmpty(),
-                style = textStyle,
-                overflow = TextOverflow.Clip,
-                modifier = Modifier.fillMaxSize(),
-            )
+            LaunchedEffect(page, pagination) {
+                pagination.ensureWindow(page)
+                onPageCountChanged(pagination.displayPageCount())
+            }
+
+            val pageData = pagination.pageAt(page)
+            if (pageData == null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = palette.accent)
+                }
+            } else {
+                Text(
+                    text = pageData.text,
+                    style = textStyle,
+                    overflow = TextOverflow.Clip,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
     }
 }
@@ -639,23 +668,72 @@ private data class NovelPalette(
     val accent: Color,
 )
 
-private fun paginateNovelText(
-    text: String,
-    textMeasurer: TextMeasurer,
-    textStyle: TextStyle,
-    widthPx: Int,
-    heightPx: Int,
-): List<NovelPage> {
-    if (text.isBlank() || widthPx <= 0 || heightPx <= 0) return emptyList()
+private class NovelPaginationCache(
+    private val text: String,
+    private val textMeasurer: TextMeasurer,
+    private val textStyle: TextStyle,
+    private val widthPx: Int,
+    private val heightPx: Int,
+) {
+    private val chapters = detectChapterMarkers(text)
+    private val pages = mutableStateListOf<NovelPage>()
+    var isComplete by mutableStateOf(false)
+        private set
 
-    val chapters = detectChapterMarkers(text)
-    val pages = mutableListOf<NovelPage>()
-    var start = 0
-    while (start < text.length) {
+    val knownPageCount: Int
+        get() = pages.size
+
+    fun pageAt(index: Int): NovelPage? = pages.getOrNull(index)
+
+    fun lastKnownPageIndex(): Int = (pages.size - 1).coerceAtLeast(0)
+
+    fun displayPageCount(): Int {
+        if (pages.isEmpty()) return 1
+        if (isComplete) return pages.size.coerceAtLeast(1)
+
+        val samplePages = pages.takeLast(minOf(8, pages.size))
+        val averageChars = samplePages
+            .map { (it.end - it.start).coerceAtLeast(1) }
+            .average()
+            .coerceAtLeast(1.0)
+        val estimated = ceil(text.length / averageChars).toInt()
+        return maxOf(pages.size + 1, estimated, 1)
+    }
+
+    fun ensureWindow(page: Int, ahead: Int = NOVEL_PAGE_CACHE_AHEAD) {
+        ensurePage((page + ahead).coerceAtLeast(0))
+    }
+
+    fun pageIndexForOffset(offset: Int): Int {
+        val safeOffset = offset.coerceIn(0, text.length)
+        ensurePage(0)
+        while (!isComplete && pages.lastOrNull()?.end?.let { it <= safeOffset } == true) {
+            appendNextPage()
+        }
+        val index = pages.indexOfLast { it.start <= safeOffset }
+        return index.coerceAtLeast(0)
+    }
+
+    private fun ensurePage(page: Int) {
+        while (!isComplete && pages.size <= page) {
+            appendNextPage()
+        }
+    }
+
+    private fun appendNextPage() {
+        if (text.isBlank() || widthPx <= 0 || heightPx <= 0) {
+            isComplete = true
+            return
+        }
+
+        var start = pages.lastOrNull()?.end ?: 0
         while (start < text.length && text[start].isWhitespace()) {
             start++
         }
-        if (start >= text.length) break
+        if (start >= text.length) {
+            isComplete = true
+            return
+        }
 
         val end = findPageEnd(
             text = text,
@@ -672,10 +750,9 @@ private fun paginateNovelText(
             end = safeEnd,
             chapterTitle = chapters.chapterFor(start),
         )
-        start = safeEnd
-    }
-    return pages.ifEmpty {
-        listOf(NovelPage(text = text, start = 0, end = text.length, chapterTitle = ""))
+        if (safeEnd >= text.length) {
+            isComplete = true
+        }
     }
 }
 
@@ -784,10 +861,3 @@ private fun NovelReaderTheme.palette(): NovelPalette = when (this) {
 
 private fun Char.isNaturalBreak(): Boolean =
     isWhitespace() || this in setOf('。', '！', '？', '；', '，', '.', '!', '?', ';', ',')
-
-private fun List<NovelPage>.pageIndexForOffset(offset: Int): Int {
-    if (isEmpty()) return 0
-    val safeOffset = offset.coerceAtLeast(0)
-    val index = indexOfLast { it.start <= safeOffset }
-    return index.coerceAtLeast(0)
-}

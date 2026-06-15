@@ -3,7 +3,7 @@
 > 本文件是项目的「架构北极星」。当上下文打满或新成员（含 AI Agent）介入时，先读这里。
 > 任何 PR 涉及【新增模块 / 新增 expect / 改变路由 / 改变表结构 / 引入新依赖】必须同步更新对应小节。
 
-最近更新：M7+ 收尾——漫画/小说阅读器底栏滑块收敛、Gutendex iOS 分片下载修复、漫画翻页取消触感
+最近更新：M7+ 收尾——小说翻页取消触感、小说分页改为当前页后 20 页增量缓存
 
 ---
 
@@ -276,6 +276,7 @@ flowchart LR
 | 2026-06-15 | M7+ `SourceImporter` 先查重再下载 | 远程正文/漫画包可能很大，先按来源引用命中本地书可以避免重复网络下载与重复入库；Snackbar 仍提供「立即阅读」跳到已有书 |
 | 2026-06-15 | M7+ OPDS 作为可配置自建源接入 | 漫画真实源走 Komga/Kavita 等自建 OPDS，不内置灰色站点；设置页保存 Feed URL，`OpdsSource` 解析 Atom/OPDS 基础子集（entry/link/cover/acquisition/next） |
 | 2026-06-15 | M7+ 收尾：阅读器滑块与远程源导入先做有效性约束 | 阅读页蒙层高度来自默认 Slider 与设备控制纵向堆叠，改用 `CompactReaderSlider` 并压缩漫画/小说底栏层级；Gutendex 单本详情 URL 必须带尾斜杠，正文下载需把 302 的 `http://.../cache/...` Location 升级为 https，并保留 Gutenberg cache 直达 URL 兜底；iOS URLSession 对 Gutenberg 大文本整包 GET 会 `NSURLErrorDomain -1005`，改为 HEAD 后 64KB Range 分片下载；漫画翻页是高频动作，取消轻触感，只保留书签等明确操作反馈；OPDS 是自建源，只提供 Komga/Kavita 的可填写 URL 模板，不内置公共盗版源 |
+| 2026-06-15 | 小说阅读器不再启动时全量分页 | 文件读取/解码仍沿用现有 `FileVault.read` + `decodeNovelText` 全文 String 路径，但 UI 分页不再对整本书一次性排版；`NovelPaginationCache` 只补齐当前页和后续 20 页，页数先基于已分页字符数估算，读到末尾后再收敛为准确值；小说翻页同样属于高频阅读动作，取消轻触感 |
 
 ## 9. 维护约定
 
