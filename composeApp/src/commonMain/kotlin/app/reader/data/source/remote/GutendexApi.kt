@@ -5,10 +5,12 @@ import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsBytes
 import io.ktor.http.encodeURLQueryComponent
+import io.ktor.http.HttpHeaders
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 private const val GUTENDEX_BOOKS = "https://gutendex.com/books"
+private const val MAX_TEXT_DOWNLOAD_REDIRECTS = 5
 
 @Serializable
 data class GutendexPage(
@@ -58,6 +60,78 @@ class GutendexApi(
     /** 按 id 取单本，导入时用以拿到 formats 下载链接。 */
     suspend fun book(id: String): GutendexBook = client.get("$GUTENDEX_BOOKS/$id").body()
 
-    /** 下载任意 URL 的原始字节（正文 .txt），不经内容协商。 */
-    suspend fun download(url: String): ByteArray = client.get(url).bodyAsBytes()
+    /**
+     * 下载纯文本正文，并在导入前阻断重定向页 / HTML 错误页。
+     *
+     * Gutenberg 的文本链接偶尔会先返回 30x 或错误页；如果不先校验，下游 TXT importer 会把
+     * `302 Found` 这类响应当成小说正文写入书架。
+     */
+    suspend fun downloadPlainText(url: String): ByteArray {
+        var currentUrl = url
+        repeat(MAX_TEXT_DOWNLOAD_REDIRECTS) {
+            val response = client.get(currentUrl)
+            val status = response.status.value
+            if (status in 300..399) {
+                val location = response.headers[HttpHeaders.Location]
+                    ?: error("古登堡下载地址返回 HTTP $status，但没有 Location")
+                currentUrl = resolveRedirectUrl(currentUrl, location)
+                return@repeat
+            }
+            if (status !in 200..299) {
+                error("古登堡下载失败：HTTP $status")
+            }
+
+            val bytes = response.bodyAsBytes()
+            validatePlainTextDownload(
+                bytes = bytes,
+                contentType = response.headers[HttpHeaders.ContentType],
+            )
+            return bytes
+        }
+        error("古登堡下载重定向次数过多")
+    }
+}
+
+private fun validatePlainTextDownload(bytes: ByteArray, contentType: String?) {
+    if (bytes.isEmpty()) {
+        error("古登堡下载内容为空")
+    }
+
+    val probe = bytes.copyOfRange(0, minOf(bytes.size, 1024))
+        .decodeToString()
+        .trimStart()
+    val lowerProbe = probe.lowercase()
+    val normalizedContentType = contentType.orEmpty().lowercase()
+    val looksLikeRedirectText = REDIRECT_TEXT_REGEX.containsMatchIn(probe)
+    val looksLikeHtml = lowerProbe.startsWith("<!doctype html") ||
+        lowerProbe.startsWith("<html") ||
+        lowerProbe.contains("<title>302") ||
+        lowerProbe.contains("<title>301")
+
+    if (looksLikeRedirectText || looksLikeHtml) {
+        error("古登堡下载地址没有返回纯文本正文，请稍后重试或换一本书")
+    }
+    if (
+        normalizedContentType.isNotBlank() &&
+        !normalizedContentType.startsWith("text/plain") &&
+        !normalizedContentType.startsWith("application/octet-stream")
+    ) {
+        error("古登堡下载地址返回了 ${contentType?.substringBefore(';') ?: "未知类型"}，不是纯文本正文")
+    }
+}
+
+private val REDIRECT_TEXT_REGEX = Regex("""^30[1278]\b""")
+
+private fun resolveRedirectUrl(baseUrl: String, location: String): String = when {
+    location.startsWith("http://") || location.startsWith("https://") -> location
+    location.startsWith("//") -> baseUrl.substringBefore("://", missingDelimiterValue = "https") + ":$location"
+    location.startsWith("/") -> baseUrl.origin() + location
+    else -> baseUrl.substringBeforeLast('/', missingDelimiterValue = baseUrl) + "/" + location
+}
+
+private fun String.origin(): String {
+    val schemeEnd = indexOf("://")
+    if (schemeEnd < 0) return ""
+    val pathStart = indexOf('/', startIndex = schemeEnd + 3)
+    return if (pathStart < 0) this else substring(0, pathStart)
 }

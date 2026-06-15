@@ -39,7 +39,7 @@ class GutendexSource(
         val full = api.book(book.id)
         val textUrl = full.formats.pickPlainTextUrl()
             ?: error("这本书没有可用的纯文本格式")
-        val bytes = api.download(forceHttps(textUrl))
+        val bytes = api.downloadPlainText(forceHttps(textUrl))
         return SourceContent.SingleFile(
             fileName = "${book.title}.txt",
             bytes = stripGutenbergBoilerplate(bytes),

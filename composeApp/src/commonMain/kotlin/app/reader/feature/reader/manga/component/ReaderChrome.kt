@@ -8,12 +8,14 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -27,8 +29,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,9 +40,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.reader.domain.model.MangaReadingMode
+import app.reader.feature.reader.component.CompactReaderSlider
 import app.reader.feature.reader.component.ReadingDeviceControls
+import kotlin.math.roundToInt
 
-private val ChromeBackground = Color.Black.copy(alpha = 0.6f)
+private val ChromeBackground = Color.Black.copy(alpha = 0.54f)
 private const val CHROME_ANIM_DURATION = 220
 
 @Composable
@@ -176,9 +178,9 @@ fun ReaderBottomBar(
                 .fillMaxWidth()
                 .background(ChromeBackground)
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 14.dp, vertical = 6.dp),
         ) {
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 ReadingDeviceControls(
                     keepScreenOn = keepScreenOn,
                     brightnessOverrideEnabled = brightnessOverrideEnabled,
@@ -187,28 +189,46 @@ fun ReaderBottomBar(
                     onKeepScreenOnChange = onKeepScreenOnChange,
                     onBrightnessOverrideEnabledChange = onBrightnessOverrideEnabledChange,
                     onBrightnessChange = onBrightnessChange,
+                    compact = true,
                 )
                 if (totalPages > 1) {
-                    Slider(
-                        value = currentPage.toFloat(),
-                        onValueChange = { onPageSlide(it.toInt()) },
-                        valueRange = 0f..(totalPages - 1).toFloat().coerceAtLeast(0f),
-                        // 页数可能很大，连续滑块能避免为每一页绘制离散刻度。
-                        steps = 0,
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = Color.White,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.3f),
-                        ),
+                    PageSliderRow(
+                        currentPage = currentPage,
+                        totalPages = totalPages,
+                        onPageSlide = onPageSlide,
                     )
                 }
-                Text(
-                    text = "${currentPage + 1} / $totalPages",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White,
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                )
             }
         }
+    }
+}
+
+@Composable
+private fun PageSliderRow(
+    currentPage: Int,
+    totalPages: Int,
+    onPageSlide: (Int) -> Unit,
+) {
+    val safeTotal = totalPages.coerceAtLeast(1)
+    val safeCurrent = currentPage.coerceIn(0, safeTotal - 1)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = "${safeCurrent + 1} / $safeTotal",
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.86f),
+            modifier = Modifier.widthIn(min = 46.dp),
+        )
+        CompactReaderSlider(
+            value = safeCurrent.toFloat(),
+            onValueChange = { onPageSlide(it.roundToInt().coerceIn(0, safeTotal - 1)) },
+            valueRange = 0f..(safeTotal - 1).toFloat(),
+            activeColor = Color.White,
+            inactiveColor = Color.White.copy(alpha = 0.28f),
+            modifier = Modifier.weight(1f),
+        )
     }
 }

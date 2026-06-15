@@ -12,6 +12,9 @@ import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 
+private const val OPDS_FEED_URL_HINT =
+    "请先在设置中填写 OPDS Feed URL。Komga 常见格式：https://<host>/opds/v1.2/catalog；Kavita 常见格式：https://<host>/api/opds/<api-key>"
+
 /**
  * OPDS 1.x/Atom 漫画源，用于自建 Komga/Kavita 等合规漫画库。
  *
@@ -61,7 +64,7 @@ class OpdsSource(
     private suspend fun configuredFeedUrl(): String {
         val url = preferencesRepository.getPreferences().feedUrl
         if (url.isBlank()) {
-            error("请先在设置中填写 OPDS Feed URL")
+            error(OPDS_FEED_URL_HINT)
         }
         return url
     }

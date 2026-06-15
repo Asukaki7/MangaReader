@@ -205,5 +205,5 @@ class DiscoveryViewModel(
         _state.value.selectedSourceId?.let { registry.byId(it) }
 
     private fun friendlyError(error: Throwable): String =
-        "网络请求失败，请检查网络后重试"
+        (error as? IllegalStateException)?.message ?: "网络请求失败，请检查网络后重试"
 }

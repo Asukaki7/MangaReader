@@ -29,7 +29,12 @@ iOS 可在 Xcode 打开 `iosApp/iosApp.xcodeproj` 运行；Xcode Run Script 已�
 
 ## OPDS 配置
 
-在 App 的「设置」页填写 OPDS Feed URL，例如自建 Komga/Kavita 的 OPDS 地址。配置后进入「发现」页切换到 OPDS 源，即可浏览目录、导入漫画包，并在重复导入时直接跳转到已存在的本地书。
+在 App 的「设置」页填写自建服务的 OPDS Feed URL。常见格式：
+
+- Komga：`https://<host>/opds/v1.2/catalog`
+- Kavita：`https://<host>/api/opds/<api-key>`
+
+配置后进入「发现」页切换到 OPDS 源，即可浏览目录、导入漫画包，并在重复导入时直接跳转到已存在的本地书。
 
 ## 项目说明
 

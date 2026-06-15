@@ -113,9 +113,14 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                         OutlinedTextField(
                             value = state.opdsPreferences.feedUrl,
                             onValueChange = viewModel::setOpdsFeedUrl,
-                            placeholder = { Text("https://example.com/opds") },
+                            placeholder = { Text("https://<host>/opds/v1.2/catalog") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            text = "常见格式：Komga 使用 https://<host>/opds/v1.2/catalog；Kavita 使用 https://<host>/api/opds/<api-key>。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 },

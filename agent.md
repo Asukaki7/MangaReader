@@ -3,7 +3,7 @@
 > 本文件是项目的「架构北极星」。当上下文打满或新成员（含 AI Agent）介入时，先读这里。
 > 任何 PR 涉及【新增模块 / 新增 expect / 改变路由 / 改变表结构 / 引入新依赖】必须同步更新对应小节。
 
-最近更新：M7+ 完成——OPDS（Komga/Kavita）可配置漫画源、来源回链、下载去重、Room v2 schema
+最近更新：M7+ 收尾——阅读器底栏/滑块收敛、Gutendex 正文下载校验、OPDS URL 模板提示
 
 ---
 
@@ -124,6 +124,7 @@ composeApp/src/
 │      │   └─ SettingsViewModel.kt # 漫画/小说默认阅读偏好、OPDS 配置持久化
 │      └─ reader/
 │         ├─ component/
+│         │   ├─ CompactReaderSlider.kt # 阅读器沉浸式蒙层紧凑滑块
 │         │   ├─ ReadingDeviceControls.kt # 常亮与亮度控制
 │         │   └─ ReaderRecoveryState.kt   # 阅读器错误/空内容恢复状态
 │         ├─ manga/               # 漫画阅读器（M2/M3）
@@ -213,7 +214,7 @@ flowchart LR
 - [x] **M4 小说阅读器** · 2026-05-28 · TXT 正文加载、UTF-8/UTF-16/GB18030 编码兼容、按视口实时分页、字号 12–28、行距调节、米黄/夜间/OLED/护眼绿主题、章节标题识别与连续分页、字数百分比进度、进度防抖持久化
 - [x] **M5 体验完善** · 2026-05-29 · 历史列表、30 分钟阅读会话合并、漫画/小说书签切换、最近阅读排序、书架进度同步、阅读器常亮、自定义亮度、翻页轻触感与书签中触感、漫画/小说加载失败重试与返回恢复、PDF 单页渲染失败局部重试
 - [x] **M6 Source 插件化（骨架）** · 2026-05-29 · 统一 `BookSource` 接口 + `SourceKind` + `SourceRegistry` 注册中心、「发现」Tab（源切换/搜索/详情导入/立即阅读）、MockNovel/MockManga 源、`SourceImporter` 复用导入流水线落地；纯内存无网络、不改 schema
-- [x] **M7 真实站点接入（首个远程源）** · 2026-06-04 · Ktor 3.4.2 网络层（HttpClientFactory + NetworkModule）、`PagedBookSource`/`SourcePage` 分页能力、`CoverRef`(Bundled/Remote) 封面抽象 + 远程封面 Coil 渲染、Gutendex 古登堡公有领域小说源（搜索/分页/下载 .txt + 去 Gutenberg 协议头尾）、发现页搜索防抖 + 下拉加载更多；复用 M6 错误态/重试与导入流水线
+- [x] **M7 真实站点接入（首个远程源）** · 2026-06-04 · Ktor 3.4.2 网络层（HttpClientFactory + NetworkModule）、`PagedBookSource`/`SourcePage` 分页能力、`CoverRef`(Bundled/Remote) 封面抽象 + 远程封面 Coil 渲染、Gutendex 古登堡公有领域小说源（搜索/分页/下载 .txt + 下载前校验重定向/HTML/状态码 + 去 Gutenberg 协议头尾）、发现页搜索防抖 + 下拉加载更多；复用 M6 错误态/重试与导入流水线
 - [x] **（后续）M7+ 更多源** · 2026-06-15 · 可配置 OPDS 漫画源（Komga/Kavita 合规路径）、设置页 Feed URL、OPDS entry/cover/acquisition/next 解析、Room v2 来源字段、发现页导入前查重、已存在时直接跳本地书
 - [ ] **（远期）M8 视频/动漫播放** · `expect VideoEngine`
 
@@ -274,6 +275,7 @@ flowchart LR
 | 2026-06-15 | M7+ 来源字段进入 `books` 表而非单独映射表 | 去重与来源回链是“本地书”自身属性；放在 `books` 上能用 `(sourceId, sourceBookId)` 唯一索引直接防重复，同时本地导入保持 null，不影响既有数据 |
 | 2026-06-15 | M7+ `SourceImporter` 先查重再下载 | 远程正文/漫画包可能很大，先按来源引用命中本地书可以避免重复网络下载与重复入库；Snackbar 仍提供「立即阅读」跳到已有书 |
 | 2026-06-15 | M7+ OPDS 作为可配置自建源接入 | 漫画真实源走 Komga/Kavita 等自建 OPDS，不内置灰色站点；设置页保存 Feed URL，`OpdsSource` 解析 Atom/OPDS 基础子集（entry/link/cover/acquisition/next） |
+| 2026-06-15 | M7+ 收尾：阅读器滑块与远程源导入先做有效性约束 | 阅读页蒙层高度来自默认 Slider 与设备控制纵向堆叠，改用 `CompactReaderSlider` 并压缩漫画底栏层级；Gutendex 下载必须先校验 HTTP 状态、重定向和正文类型，避免把 `302 Found` 写入书架；OPDS 是自建源，只提供 Komga/Kavita 的可填写 URL 模板，不内置公共盗版源 |
 
 ## 9. 维护约定
 
