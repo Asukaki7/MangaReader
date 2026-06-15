@@ -3,7 +3,7 @@
 > 本文件是项目的「架构北极星」。当上下文打满或新成员（含 AI Agent）介入时，先读这里。
 > 任何 PR 涉及【新增模块 / 新增 expect / 改变路由 / 改变表结构 / 引入新依赖】必须同步更新对应小节。
 
-最近更新：M7+ 收尾——漫画/小说阅读器底栏滑块收敛、Gutendex 302/http 重定向修复、OPDS URL 模板提示
+最近更新：M7+ 收尾——漫画/小说阅读器底栏滑块收敛、Gutendex iOS 分片下载修复、漫画翻页取消触感
 
 ---
 
@@ -275,7 +275,7 @@ flowchart LR
 | 2026-06-15 | M7+ 来源字段进入 `books` 表而非单独映射表 | 去重与来源回链是“本地书”自身属性；放在 `books` 上能用 `(sourceId, sourceBookId)` 唯一索引直接防重复，同时本地导入保持 null，不影响既有数据 |
 | 2026-06-15 | M7+ `SourceImporter` 先查重再下载 | 远程正文/漫画包可能很大，先按来源引用命中本地书可以避免重复网络下载与重复入库；Snackbar 仍提供「立即阅读」跳到已有书 |
 | 2026-06-15 | M7+ OPDS 作为可配置自建源接入 | 漫画真实源走 Komga/Kavita 等自建 OPDS，不内置灰色站点；设置页保存 Feed URL，`OpdsSource` 解析 Atom/OPDS 基础子集（entry/link/cover/acquisition/next） |
-| 2026-06-15 | M7+ 收尾：阅读器滑块与远程源导入先做有效性约束 | 阅读页蒙层高度来自默认 Slider 与设备控制纵向堆叠，改用 `CompactReaderSlider` 并压缩漫画/小说底栏层级；Gutendex 单本详情 URL 必须带尾斜杠，正文下载需把 302 的 `http://.../cache/...` Location 升级为 https，并保留 Gutenberg cache 直达 URL 兜底，避免把 `302 Found` 写入书架或在移动端被明文网络限制拦截；OPDS 是自建源，只提供 Komga/Kavita 的可填写 URL 模板，不内置公共盗版源 |
+| 2026-06-15 | M7+ 收尾：阅读器滑块与远程源导入先做有效性约束 | 阅读页蒙层高度来自默认 Slider 与设备控制纵向堆叠，改用 `CompactReaderSlider` 并压缩漫画/小说底栏层级；Gutendex 单本详情 URL 必须带尾斜杠，正文下载需把 302 的 `http://.../cache/...` Location 升级为 https，并保留 Gutenberg cache 直达 URL 兜底；iOS URLSession 对 Gutenberg 大文本整包 GET 会 `NSURLErrorDomain -1005`，改为 HEAD 后 64KB Range 分片下载；漫画翻页是高频动作，取消轻触感，只保留书签等明确操作反馈；OPDS 是自建源，只提供 Komga/Kavita 的可填写 URL 模板，不内置公共盗版源 |
 
 ## 9. 维护约定
 

@@ -3,6 +3,8 @@ package app.reader.data.source.remote
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
+import io.ktor.client.request.head
+import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsBytes
 import io.ktor.http.encodeURLQueryComponent
 import io.ktor.http.HttpHeaders
@@ -11,6 +13,7 @@ import kotlinx.serialization.Serializable
 
 private const val GUTENDEX_BOOKS = "https://gutendex.com/books/"
 private const val MAX_TEXT_DOWNLOAD_REDIRECTS = 5
+private const val GUTENBERG_RANGE_CHUNK_BYTES = 64 * 1024
 
 @Serializable
 data class GutendexPage(
@@ -69,7 +72,7 @@ class GutendexApi(
     suspend fun downloadPlainText(url: String): ByteArray {
         var currentUrl = url
         repeat(MAX_TEXT_DOWNLOAD_REDIRECTS) {
-            val response = client.get(currentUrl)
+            val response = client.head(currentUrl)
             val status = response.status.value
             if (status in 300..399) {
                 val location = response.headers[HttpHeaders.Location]
@@ -81,14 +84,49 @@ class GutendexApi(
                 error("古登堡下载失败：HTTP $status")
             }
 
-            val bytes = response.bodyAsBytes()
+            val contentLength = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
+            val contentType = response.headers[HttpHeaders.ContentType]
+            val bytes = if (currentUrl.isGutenbergUrl() && contentLength != null && contentLength > 0) {
+                // iOS URLSession 对 Gutenberg 的大文本整包 GET 会稳定 -1005 断连；Range 小块下载可稳定完成。
+                downloadPlainTextByRanges(currentUrl, contentLength)
+            } else {
+                client.get(currentUrl).bodyAsBytes()
+            }
             validatePlainTextDownload(
                 bytes = bytes,
-                contentType = response.headers[HttpHeaders.ContentType],
+                contentType = contentType,
             )
             return bytes
         }
         error("古登堡下载重定向次数过多")
+    }
+
+    private suspend fun downloadPlainTextByRanges(url: String, contentLength: Long): ByteArray {
+        if (contentLength > Int.MAX_VALUE) {
+            error("古登堡文本过大，暂不支持导入")
+        }
+
+        val result = ByteArray(contentLength.toInt())
+        var offset = 0
+        while (offset < result.size) {
+            val end = minOf(offset + GUTENBERG_RANGE_CHUNK_BYTES - 1, result.lastIndex)
+            val response = client.get(url) {
+                header(HttpHeaders.Range, "bytes=$offset-$end")
+                header(HttpHeaders.AcceptEncoding, "identity")
+            }
+            if (response.status.value != 206) {
+                error("古登堡分片下载失败：HTTP ${response.status.value}")
+            }
+
+            val chunk = response.bodyAsBytes()
+            val expectedSize = end - offset + 1
+            if (chunk.size != expectedSize) {
+                error("古登堡分片下载不完整：期望 $expectedSize 字节，实际 ${chunk.size} 字节")
+            }
+            chunk.copyInto(result, destinationOffset = offset)
+            offset += chunk.size
+        }
+        return result
     }
 }
 
@@ -131,6 +169,9 @@ private fun resolveRedirectUrl(baseUrl: String, location: String): String = when
 
 private fun String.forceHttps(): String =
     if (startsWith("http://")) "https://" + removePrefix("http://") else this
+
+private fun String.isGutenbergUrl(): Boolean =
+    startsWith("https://www.gutenberg.org/") || startsWith("https://gutenberg.org/")
 
 private fun String.origin(): String {
     val schemeEnd = indexOf("://")

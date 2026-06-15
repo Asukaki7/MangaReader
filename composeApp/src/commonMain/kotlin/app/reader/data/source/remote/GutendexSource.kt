@@ -87,10 +87,12 @@ private fun GutendexBook.plainTextUrlCandidates(): List<String> {
     val textEntries = formats.entries.filter {
         it.key.startsWith("text/plain") && !it.value.endsWith(".zip")
     }
-    val formatUrls = (
-        textEntries.filter { it.key.contains("utf-8", ignoreCase = true) } +
-            textEntries.filterNot { it.key.contains("utf-8", ignoreCase = true) }
-        ).map { it.value }
+    val formatUrls = textEntries
+        .sortedWith(
+            compareByDescending<Map.Entry<String, String>> { it.value.contains("/files/") }
+                .thenByDescending { it.key.contains("utf-8", ignoreCase = true) },
+        )
+        .map { it.value }
     val cacheUrl = "https://www.gutenberg.org/cache/epub/$id/pg$id.txt"
     return (formatUrls + cacheUrl).distinct()
 }

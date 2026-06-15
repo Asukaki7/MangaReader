@@ -113,11 +113,8 @@ fun MangaReaderScreen(
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        // 横翻 / 双页是离散翻页，每次翻页给一次轻触感；
-        // 韩漫竖滚是连续滚动，firstVisibleItemIndex 会持续变化，不接触感，
-        // 避免滚动时手机持续震动（修复 Q1）。
+        // 翻页是高频阅读动作，不做触感；只保留书签等明确操作的反馈，避免每次切页都震。
         val onPagerPageChanged: (Int) -> Unit = { page ->
-            deviceController.performHaptic(ReaderHapticType.LIGHT)
             viewModel.onPageChanged(page)
         }
 
