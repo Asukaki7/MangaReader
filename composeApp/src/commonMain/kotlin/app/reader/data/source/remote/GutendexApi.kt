@@ -9,7 +9,7 @@ import io.ktor.http.HttpHeaders
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-private const val GUTENDEX_BOOKS = "https://gutendex.com/books"
+private const val GUTENDEX_BOOKS = "https://gutendex.com/books/"
 private const val MAX_TEXT_DOWNLOAD_REDIRECTS = 5
 
 @Serializable
@@ -49,7 +49,7 @@ class GutendexApi(
         val url = if (query.isBlank()) {
             GUTENDEX_BOOKS
         } else {
-            "$GUTENDEX_BOOKS?search=${query.encodeURLQueryComponent()}"
+            "${GUTENDEX_BOOKS}?search=${query.encodeURLQueryComponent()}"
         }
         return client.get(url).body()
     }
@@ -58,7 +58,7 @@ class GutendexApi(
     suspend fun page(url: String): GutendexPage = client.get(url).body()
 
     /** 按 id 取单本，导入时用以拿到 formats 下载链接。 */
-    suspend fun book(id: String): GutendexBook = client.get("$GUTENDEX_BOOKS/$id").body()
+    suspend fun book(id: String): GutendexBook = client.get("$GUTENDEX_BOOKS$id/").body()
 
     /**
      * 下载纯文本正文，并在导入前阻断重定向页 / HTML 错误页。
@@ -74,7 +74,7 @@ class GutendexApi(
             if (status in 300..399) {
                 val location = response.headers[HttpHeaders.Location]
                     ?: error("古登堡下载地址返回 HTTP $status，但没有 Location")
-                currentUrl = resolveRedirectUrl(currentUrl, location)
+                currentUrl = resolveRedirectUrl(currentUrl, location).forceHttps()
                 return@repeat
             }
             if (status !in 200..299) {
@@ -128,6 +128,9 @@ private fun resolveRedirectUrl(baseUrl: String, location: String): String = when
     location.startsWith("/") -> baseUrl.origin() + location
     else -> baseUrl.substringBeforeLast('/', missingDelimiterValue = baseUrl) + "/" + location
 }
+
+private fun String.forceHttps(): String =
+    if (startsWith("http://")) "https://" + removePrefix("http://") else this
 
 private fun String.origin(): String {
     val schemeEnd = indexOf("://")

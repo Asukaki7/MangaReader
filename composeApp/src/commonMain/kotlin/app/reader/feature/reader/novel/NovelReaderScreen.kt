@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -18,7 +19,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -36,8 +39,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -67,6 +68,7 @@ import app.reader.core.rememberReaderDeviceController
 import app.reader.data.repository.NovelReaderPreferences
 import app.reader.domain.model.NovelReaderTheme
 import app.reader.domain.model.label
+import app.reader.feature.reader.component.CompactReaderSlider
 import app.reader.feature.reader.component.ReadingDeviceControls
 import app.reader.feature.reader.component.ReaderRecoveryState
 import kotlinx.coroutines.delay
@@ -415,46 +417,17 @@ private fun NovelBottomBar(
                 .fillMaxWidth()
                 .background(palette.chrome)
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = "${safeCurrentPage + 1} / $safeTotalPages",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.chromeContent,
-                )
-                Text(
-                    text = percentText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.chromeContent.copy(alpha = 0.78f),
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = onToggleSettings) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = "阅读设置",
-                        tint = palette.chromeContent,
-                    )
-                }
-            }
-            if (safeTotalPages > 1) {
-                Slider(
-                    value = safeCurrentPage.toFloat(),
-                    onValueChange = { onPageSlide(it.roundToInt()) },
-                    valueRange = 0f..(safeTotalPages - 1).toFloat(),
-                    steps = 0,
-                    colors = SliderDefaults.colors(
-                        thumbColor = palette.chromeContent,
-                        activeTrackColor = palette.chromeContent,
-                        inactiveTrackColor = palette.chromeContent.copy(alpha = 0.28f),
-                    ),
-                )
-            }
+            NovelPageProgressRow(
+                currentPage = safeCurrentPage,
+                totalPages = safeTotalPages,
+                percentText = percentText,
+                palette = palette,
+                onPageSlide = onPageSlide,
+                onToggleSettings = onToggleSettings,
+            )
             AnimatedVisibility(visible = settingsVisible) {
                 NovelReaderSettingsPanel(
                     preferences = preferences,
@@ -477,6 +450,57 @@ private fun NovelBottomBar(
 }
 
 @Composable
+private fun NovelPageProgressRow(
+    currentPage: Int,
+    totalPages: Int,
+    percentText: String,
+    palette: NovelPalette,
+    onPageSlide: (Int) -> Unit,
+    onToggleSettings: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = "${currentPage + 1} / $totalPages",
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.chromeContent.copy(alpha = 0.88f),
+            modifier = Modifier.widthIn(min = 48.dp),
+        )
+        if (totalPages > 1) {
+            CompactReaderSlider(
+                value = currentPage.toFloat(),
+                onValueChange = { onPageSlide(it.roundToInt().coerceIn(0, totalPages - 1)) },
+                valueRange = 0f..(totalPages - 1).toFloat(),
+                activeColor = palette.chromeContent,
+                inactiveColor = palette.chromeContent.copy(alpha = 0.26f),
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            Box(modifier = Modifier.weight(1f))
+        }
+        Text(
+            text = percentText,
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.chromeContent.copy(alpha = 0.72f),
+            modifier = Modifier.widthIn(min = 34.dp),
+        )
+        CompactChromeIconButton(
+            contentDescription = "阅读设置",
+            onClick = onToggleSettings,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Settings,
+                contentDescription = null,
+                tint = palette.chromeContent,
+            )
+        }
+    }
+}
+
+@Composable
 private fun NovelReaderSettingsPanel(
     preferences: NovelReaderPreferences,
     palette: NovelPalette,
@@ -492,7 +516,7 @@ private fun NovelReaderSettingsPanel(
     onBrightnessOverrideEnabledChange: (Boolean) -> Unit,
     onBrightnessChange: (Float) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         ReadingDeviceControls(
             keepScreenOn = keepScreenOn,
             brightnessOverrideEnabled = brightnessOverrideEnabled,
@@ -501,6 +525,7 @@ private fun NovelReaderSettingsPanel(
             onKeepScreenOnChange = onKeepScreenOnChange,
             onBrightnessOverrideEnabledChange = onBrightnessOverrideEnabledChange,
             onBrightnessChange = onBrightnessChange,
+            compact = true,
         )
         ReaderSettingStepper(
             title = "字号",
@@ -557,17 +582,40 @@ private fun ReaderSettingStepper(
             color = palette.chromeContent,
             modifier = Modifier.weight(1f),
         )
-        IconButton(onClick = onDecrease) {
-            Icon(Icons.Rounded.Remove, contentDescription = "减小$title", tint = palette.chromeContent)
+        CompactChromeIconButton(
+            contentDescription = "减小$title",
+            onClick = onDecrease,
+        ) {
+            Icon(Icons.Rounded.Remove, contentDescription = null, tint = palette.chromeContent)
         }
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium,
             color = palette.chromeContent,
+            modifier = Modifier.widthIn(min = 44.dp),
         )
-        IconButton(onClick = onIncrease) {
-            Icon(Icons.Rounded.Add, contentDescription = "增大$title", tint = palette.chromeContent)
+        CompactChromeIconButton(
+            contentDescription = "增大$title",
+            onClick = onIncrease,
+        ) {
+            Icon(Icons.Rounded.Add, contentDescription = null, tint = palette.chromeContent)
         }
+    }
+}
+
+@Composable
+private fun CompactChromeIconButton(
+    contentDescription: String,
+    onClick: () -> Unit,
+    icon: @Composable () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clickable(onClickLabel = contentDescription, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        icon()
     }
 }
 

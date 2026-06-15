@@ -37,13 +37,28 @@ class GutendexSource(
     override suspend fun fetchContent(book: SourceBook): SourceContent {
         // SourceBook 不携带 formats，导入时按 id 重取以拿到下载链接（导入是显式动作，可接受一次额外请求）。
         val full = api.book(book.id)
-        val textUrl = full.formats.pickPlainTextUrl()
-            ?: error("这本书没有可用的纯文本格式")
-        val bytes = api.downloadPlainText(forceHttps(textUrl))
+        val bytes = downloadFirstPlainText(
+            title = book.title,
+            urls = full.plainTextUrlCandidates(),
+        )
         return SourceContent.SingleFile(
             fileName = "${book.title}.txt",
             bytes = stripGutenbergBoilerplate(bytes),
         )
+    }
+
+    private suspend fun downloadFirstPlainText(title: String, urls: List<String>): ByteArray {
+        if (urls.isEmpty()) {
+            error("这本书没有可用的纯文本格式")
+        }
+
+        var lastError: Throwable? = null
+        urls.forEach { url ->
+            val result = runCatching { api.downloadPlainText(forceHttps(url)) }
+            result.onSuccess { return it }
+            lastError = result.exceptionOrNull()
+        }
+        error("《$title》没有可下载的纯文本正文：${lastError?.message ?: "所有候选地址都不可用"}")
     }
 
     private fun GutendexBook.toSourceBook(): SourceBook = SourceBook(
@@ -62,13 +77,22 @@ class GutendexSource(
 private fun forceHttps(url: String): String =
     if (url.startsWith("http://")) "https://" + url.removePrefix("http://") else url
 
-/** 优先 utf-8 纯文本，其次任意 text/plain；排除 .zip 打包格式。 */
-private fun Map<String, String>.pickPlainTextUrl(): String? {
-    val textEntries = entries.filter {
+/**
+ * 优先 Gutendex 明示的 utf-8 纯文本；同时追加 Project Gutenberg cache 兜底。
+ *
+ * Gutendex 当前可能返回 `/ebooks/{id}.txt.utf-8`，真实响应会 302 到 `http://.../cache/...`；
+ * 下载层会把重定向后的 http 升级为 https，这里保留 cache 直达地址作为第二候选，减少源站差异带来的导入失败。
+ */
+private fun GutendexBook.plainTextUrlCandidates(): List<String> {
+    val textEntries = formats.entries.filter {
         it.key.startsWith("text/plain") && !it.value.endsWith(".zip")
     }
-    return (textEntries.firstOrNull { it.key.contains("utf-8", ignoreCase = true) }
-        ?: textEntries.firstOrNull())?.value
+    val formatUrls = (
+        textEntries.filter { it.key.contains("utf-8", ignoreCase = true) } +
+            textEntries.filterNot { it.key.contains("utf-8", ignoreCase = true) }
+        ).map { it.value }
+    val cacheUrl = "https://www.gutenberg.org/cache/epub/$id/pg$id.txt"
+    return (formatUrls + cacheUrl).distinct()
 }
 
 /** 取任意图片格式作封面。 */
