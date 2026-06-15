@@ -18,6 +18,9 @@ sealed interface CoverRef {
  * @param sourceId 所属书源的 id
  * @param id 在该源内的唯一标识
  * @param cover 封面引用（打包资源 / 远程 URL），可空；为空时发现页用首字 monogram。
+ * @param sourceUrl 可回链到原始书目/详情页的 URL；自建 OPDS 源可填 feed entry 链接。
+ * @param contentUrl 可选的内容下载 URL；仅供源实现导入时使用，UI 不直接展示。
+ * @param contentType 可选的内容 MIME type；用于 OPDS 这类通过 link type 描述下载格式的源。
  */
 data class SourceBook(
     val sourceId: String,
@@ -27,4 +30,7 @@ data class SourceBook(
     val summary: String? = null,
     val cover: CoverRef? = null,
     val kind: SourceKind,
+    val sourceUrl: String? = null,
+    val contentUrl: String? = null,
+    val contentType: String? = null,
 )

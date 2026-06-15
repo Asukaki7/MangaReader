@@ -54,6 +54,7 @@ class GutendexSource(
         summary = subjects.take(3).joinToString("；").ifBlank { null },
         cover = formats.pickCoverUrl()?.let { CoverRef.Remote(forceHttps(it)) },
         kind = SourceKind.NOVEL,
+        sourceUrl = "https://www.gutenberg.org/ebooks/$id",
     )
 }
 

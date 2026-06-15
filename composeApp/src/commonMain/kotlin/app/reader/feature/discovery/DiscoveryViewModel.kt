@@ -168,15 +168,18 @@ class DiscoveryViewModel(
         _state.update { it.copy(importingBookId = book.id) }
         viewModelScope.launch {
             val outcome = runCatching {
-                val content = source.fetchContent(book)
-                importer.import(content).getOrThrow()
+                importer.import(book) { source.fetchContent(book) }.getOrThrow()
             }
             val feedback = outcome.fold(
-                onSuccess = { result ->
+                onSuccess = { resultRef ->
                     ImportFeedback(
                         seq = feedbackSeq++,
-                        message = "已导入《${book.title}》",
-                        imported = ImportedRef(result.bookId, book.kind),
+                        message = if (resultRef.isExisting) {
+                            "《${book.title}》已在书架中"
+                        } else {
+                            "已导入《${book.title}》"
+                        },
+                        imported = ImportedRef(resultRef.bookId, book.kind),
                     )
                 },
                 onFailure = { error ->

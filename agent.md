@@ -3,7 +3,7 @@
 > 本文件是项目的「架构北极星」。当上下文打满或新成员（含 AI Agent）介入时，先读这里。
 > 任何 PR 涉及【新增模块 / 新增 expect / 改变路由 / 改变表结构 / 引入新依赖】必须同步更新对应小节。
 
-最近更新：M6 Source 插件化（骨架）完成——统一 `BookSource` 接口 + `SourceRegistry` + 「发现」Tab + Mock 源，跑通发现→导入→阅读；另已修复 review 高优问题（iOS 亮度锁定、竖滚触感、设备控制偏好持久化）
+最近更新：M7+ 完成——OPDS（Komga/Kavita）可配置漫画源、来源回链、下载去重、Room v2 schema
 
 ---
 
@@ -70,6 +70,7 @@ composeApp/src/
 │  │   ├─ db/
 │  │   │   ├─ ReaderDatabase.kt   # Room 数据库定义
 │  │   │   ├─ DatabaseBuilder.kt  # expect 数据库构建器
+│  │   │   ├─ DatabaseMigrations.kt # Room 1→2 来源字段迁移
 │  │   │   ├─ dao/                # BookDao, ChapterDao, ProgressDao, BookmarkDao, ReadingHistoryDao
 │  │   │   └─ entity/             # BookEntity, ChapterEntity, ProgressEntity, BookmarkEntity, ReadingHistoryEntity
 │  │   ├─ importer/               # 导入流水线
@@ -85,21 +86,22 @@ composeApp/src/
 │  │   │   ├─ BookRepository.kt
 │  │   │   ├─ MangaReaderPreferencesRepository.kt # 漫画阅读模式偏好
 │  │   │   ├─ NovelReaderPreferencesRepository.kt # 小说排版偏好
+│  │   │   ├─ OpdsPreferencesRepository.kt # OPDS Feed URL 配置
 │  │   │   ├─ ReadingExperienceRepository.kt # 历史与书签体验聚合
 │  │   │   └─ ReaderDeviceControlsRepository.kt # 阅读器常亮/亮度偏好（漫画小说共享、持久化）
 │  │   └─ source/                  # 书源插件化（M6 骨架 / M7 远程源）
 │  │       ├─ BookSource.kt        # 统一书源接口 + SourceContent（SingleFile/ImagePages）+ PagedBookSource/SourcePage
 │  │       ├─ SourceRegistry.kt    # 书源注册中心
-│  │       ├─ SourceImporter.kt    # 源内容 → ImportOrchestrator 落地
+│  │       ├─ SourceImporter.kt    # 源内容 → ImportOrchestrator 落地 + 来源去重
 │  │       ├─ mock/                # MockNovelSource / MockMangaSource / SampleAssets
-│  │       └─ remote/              # GutendexApi + DTO / GutendexSource（M7 古登堡公有领域小说源）
+│  │       └─ remote/              # GutendexSource / OpdsSource（M7/M7+ 远程源）
 │  ├─ di/                         # Koin 模块
 │  │   ├─ AppModule.kt
 │  │   ├─ DatabaseModule.kt
 │  │   ├─ ImportModule.kt
 │  │   ├─ NetworkModule.kt         # M7 全局 HttpClient
 │  │   ├─ RepositoryModule.kt
-│  │   ├─ SourceModule.kt          # 书源/注册中心/导入器（M7 追加 Gutendex）
+│  │   ├─ SourceModule.kt          # 书源/注册中心/导入器（M7 追加 Gutendex，M7+ 追加 OPDS）
 │  │   └─ ViewModelModule.kt
 │  ├─ domain/
 │  │   └─ model/                  # Book, BookType, Chapter, ReadingProgress, MangaReadingMode, NovelReaderTheme, SourceBook/SourceKind/CoverRef
@@ -118,8 +120,8 @@ composeApp/src/
 │      │   ├─ HistoryScreen.kt    # 最近阅读列表
 │      │   └─ HistoryViewModel.kt # 历史流与打开类型判断
 │      ├─ settings/               # 设置
-│      │   ├─ SettingsScreen.kt    # 全局阅读偏好入口
-│      │   └─ SettingsViewModel.kt # 漫画/小说默认阅读偏好持久化
+│      │   ├─ SettingsScreen.kt    # 全局阅读偏好 + OPDS 配置入口
+│      │   └─ SettingsViewModel.kt # 漫画/小说默认阅读偏好、OPDS 配置持久化
 │      └─ reader/
 │         ├─ component/
 │         │   ├─ ReadingDeviceControls.kt # 常亮与亮度控制
@@ -185,11 +187,11 @@ flowchart LR
 >
 > M7 网络层**同样未新增 expect/actual**：Ktor `HttpClient { }` 从 classpath 自动发现引擎——androidMain 提供 `ktor-client-okhttp`、iosMain 提供 `ktor-client-darwin`，`buildHttpClient()` 全在 commonMain。
 
-## 5. 数据库 Schema 概览（M1 落地）
+## 5. 数据库 Schema 概览（M7+ 更新）
 
 实体（Room KMP，`ReaderDatabase`）：
 
-- `BookEntity(id: String PK, title, type, coverPath?, filePath, totalPages, addedAt, lastReadAt)`
+- `BookEntity(id: String PK, title, type, coverPath?, filePath, totalPages, addedAt, lastReadAt, sourceId?, sourceBookId?, sourceUrl?)` — 唯一索引 `(sourceId, sourceBookId)`
 - `ChapterEntity(id: String PK, bookId FK→books CASCADE, title, index, filePath, pageCount)` — 索引 bookId
 - `ProgressEntity(bookId: String PK FK→books CASCADE, chapterId?, currentPage, totalPages, lastReadAt)` — 索引 bookId
 - `BookmarkEntity(id: Long PK auto, bookId FK→books CASCADE, chapterId?, page, note, createdAt)` — 索引 bookId
@@ -200,6 +202,7 @@ flowchart LR
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | 1 | 2026-04-30 | M1 首版：5 张表 |
+| 2 | 2026-06-15 | M7+：`books` 增加 `sourceId/sourceBookId/sourceUrl`，建立来源唯一索引，用于下载去重与来源回链 |
 
 ## 6. 路线图与状态
 
@@ -211,7 +214,7 @@ flowchart LR
 - [x] **M5 体验完善** · 2026-05-29 · 历史列表、30 分钟阅读会话合并、漫画/小说书签切换、最近阅读排序、书架进度同步、阅读器常亮、自定义亮度、翻页轻触感与书签中触感、漫画/小说加载失败重试与返回恢复、PDF 单页渲染失败局部重试
 - [x] **M6 Source 插件化（骨架）** · 2026-05-29 · 统一 `BookSource` 接口 + `SourceKind` + `SourceRegistry` 注册中心、「发现」Tab（源切换/搜索/详情导入/立即阅读）、MockNovel/MockManga 源、`SourceImporter` 复用导入流水线落地；纯内存无网络、不改 schema
 - [x] **M7 真实站点接入（首个远程源）** · 2026-06-04 · Ktor 3.4.2 网络层（HttpClientFactory + NetworkModule）、`PagedBookSource`/`SourcePage` 分页能力、`CoverRef`(Bundled/Remote) 封面抽象 + 远程封面 Coil 渲染、Gutendex 古登堡公有领域小说源（搜索/分页/下载 .txt + 去 Gutenberg 协议头尾）、发现页搜索防抖 + 下拉加载更多；复用 M6 错误态/重试与导入流水线
-- [ ] **（后续）M7+ 更多源** · OPDS（Komga/Kavita，漫画合规路径）/ 下载去重与来源回链（需 schema 字段）
+- [x] **（后续）M7+ 更多源** · 2026-06-15 · 可配置 OPDS 漫画源（Komga/Kavita 合规路径）、设置页 Feed URL、OPDS entry/cover/acquisition/next 解析、Room v2 来源字段、发现页导入前查重、已存在时直接跳本地书
 - [ ] **（远期）M8 视频/动漫播放** · `expect VideoEngine`
 
 ## 7. 设计语言
@@ -268,6 +271,9 @@ flowchart LR
 | 2026-06-03 | M6 发现页可见内容优化：渲染真实封面 + 丰富目录 | `coverResource` 此前是死字段（建模并打包 PNG 却只显示占位图标）；新增 `SourceCover` 用 `Res.readBytes` + `decodeToImageBitmap` 渲染漫画真实封面，小说无封面则按标题哈希生成"首字 + 渐变底" monogram 封面，网格整齐有质感；详情弹层加封面预览。`MockNovelSource` 改 `SampleAssets.sampleNovels` 数据驱动并补到 4 本，`fetchContent` 未知 id 显式报错（修掉 review 标记的 `when(id)` 静默兜底）。封面解码走纯 Compose，不依赖 Coil 对 compose-resource URI 的支持 |
 | 2026-06-04 | M7 首个真实远程源选 Gutendex（Project Gutenberg）而非 MangaDex/ppcat | 拒绝逆向 ppcat 加密 store（闭源 App 逆向 + 盗版源站）；MangaDex 内容为未授权汉化、属同性质灰区；Gutendex 公有领域零版权风险、无 auth、纯 .txt 直喂现有小说管线，让 M7 聚焦网络层本身。漫画的合规路径是 OPDS→自建 Komga，列为后续 |
 | 2026-06-04 | M7 网络层 source-agnostic：Ktor 引擎走平台依赖、不加 expect | `HttpClient { }` 从 classpath 自动发现引擎（Android OkHttp / iOS Darwin），`buildHttpClient()` 全在 commonMain；锁 Ktor 3.4.2（成熟稳定、规避 iOS klib ABI 风险）。封面引用抽象为 `CoverRef`(Bundled/Remote) 以统一打包资源与远程 URL；分页用可选 `PagedBookSource` 能力接口（Mock 不实现即单页，Gutendex 实现即下拉加载）；搜索 350ms 防抖避免每键一请求；Gutendex 下载链接 http→https 重写规避 Android 明文策略/iOS ATS；导入按 id 重取 formats（避免 SourceBook 携带源特定下载字段） |
+| 2026-06-15 | M7+ 来源字段进入 `books` 表而非单独映射表 | 去重与来源回链是“本地书”自身属性；放在 `books` 上能用 `(sourceId, sourceBookId)` 唯一索引直接防重复，同时本地导入保持 null，不影响既有数据 |
+| 2026-06-15 | M7+ `SourceImporter` 先查重再下载 | 远程正文/漫画包可能很大，先按来源引用命中本地书可以避免重复网络下载与重复入库；Snackbar 仍提供「立即阅读」跳到已有书 |
+| 2026-06-15 | M7+ OPDS 作为可配置自建源接入 | 漫画真实源走 Komga/Kavita 等自建 OPDS，不内置灰色站点；设置页保存 Feed URL，`OpdsSource` 解析 Atom/OPDS 基础子集（entry/link/cover/acquisition/next） |
 
 ## 9. 维护约定
 

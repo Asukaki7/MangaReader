@@ -1,35 +1,36 @@
-This is a Kotlin Multiplatform project targeting Android, iOS.
+# MangaReader
 
-* [/composeApp](./composeApp/src) is for code that will be shared across your Compose Multiplatform applications.
-  It contains several subfolders:
-  - [commonMain](./composeApp/src/commonMain/kotlin) is for code that’s common for all targets.
-  - Other folders are for Kotlin code that will be compiled for only the platform indicated in the folder name.
-    For example, if you want to use Apple’s CoreCrypto for the iOS part of your Kotlin app,
-    the [iosMain](./composeApp/src/iosMain/kotlin) folder would be the right place for such calls.
-    Similarly, if you want to edit the Desktop (JVM) specific part, the [jvmMain](./composeApp/src/jvmMain/kotlin)
-    folder is the appropriate location.
+基于 Kotlin Multiplatform + Compose Multiplatform 的漫画 / 小说阅读器，当前目标平台为 iOS 与 Android。iOS 是一等公民，Android 用同一份 Compose UI 作为共享验证端。
 
-* [/iosApp](./iosApp/iosApp) contains iOS applications. Even if you’re sharing your UI with Compose Multiplatform,
-  you need this entry point for your iOS app. This is also where you should add SwiftUI code for your project.
+## 当前能力
 
-### Build and Run Android Application
+- 本地导入：PDF、CBZ/ZIP、图片集合、TXT。
+- 漫画阅读：横向翻页、RTL、韩漫竖滚、双页平铺、缩放、进度记忆。
+- 小说阅读：TXT 编码兼容、实时分页、字号/行距/主题、字数百分比进度。
+- 阅读体验：历史、书签、常亮、自定义亮度、触感、错误恢复。
+- 发现页：Mock 源、Gutendex 公有领域小说源、可配置 OPDS 漫画源。
+- M7+：远程来源回链、下载去重、OPDS（Komga/Kavita）Feed URL 配置。
 
-To build and run the development version of the Android app, use the run configuration from the run widget
-in your IDE’s toolbar or build it directly from the terminal:
-- on macOS/Linux
-  ```shell
-  ./gradlew :composeApp:assembleDebug
-  ```
-- on Windows
-  ```shell
-  .\gradlew.bat :composeApp:assembleDebug
-  ```
+## 构建
 
-### Build and Run iOS Application
+当前本机默认 Java 可能不可用，建议显式指定 Homebrew OpenJDK：
 
-To build and run the development version of the iOS app, use the run configuration from the run widget
-in your IDE’s toolbar or open the [/iosApp](./iosApp) directory in Xcode and run it from there.
+```shell
+JAVA_HOME=/opt/homebrew/opt/openjdk ./gradlew :composeApp:compileDebugKotlinAndroid :composeApp:compileKotlinIosSimulatorArm64
+```
 
----
+Android Debug 包：
 
-Learn more about [Kotlin Multiplatform](https://www.jetbrains.com/help/kotlin-multiplatform-dev/get-started.html)…
+```shell
+JAVA_HOME=/opt/homebrew/opt/openjdk ./gradlew :composeApp:assembleDebug
+```
+
+iOS 可在 Xcode 打开 `iosApp/iosApp.xcodeproj` 运行；Xcode Run Script 已内置 JDK 查找逻辑。
+
+## OPDS 配置
+
+在 App 的「设置」页填写 OPDS Feed URL，例如自建 Komga/Kavita 的 OPDS 地址。配置后进入「发现」页切换到 OPDS 源，即可浏览目录、导入漫画包，并在重复导入时直接跳转到已存在的本地书。
+
+## 项目说明
+
+项目结构和阶段目标以 [agent.md](agent.md) 为准。新增模块、路由、schema 或依赖时，需要同步更新该文件。

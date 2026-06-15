@@ -18,4 +18,7 @@ data class Book(
     val currentPage: Int = 0,
     val addedAt: Long = 0L,
     val lastReadAt: Long = 0L,
+    val sourceId: String? = null,
+    val sourceBookId: String? = null,
+    val sourceUrl: String? = null,
 )

@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -106,7 +107,18 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
             HorizontalDivider()
             ListItem(
                 headlineContent = { Text("数据源") },
-                supportingContent = { Text("本地、远程刮削（M6 启用）") },
+                supportingContent = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("OPDS Feed URL（Komga / Kavita）")
+                        OutlinedTextField(
+                            value = state.opdsPreferences.feedUrl,
+                            onValueChange = viewModel::setOpdsFeedUrl,
+                            placeholder = { Text("https://example.com/opds") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                },
             )
             HorizontalDivider()
             ListItem(

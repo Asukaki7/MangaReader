@@ -23,7 +23,7 @@ import app.reader.data.db.entity.ReadingHistoryEntity
         BookmarkEntity::class,
         ReadingHistoryEntity::class,
     ],
-    version = 1,
+    version = 2,
 )
 @ConstructedBy(ReaderDatabaseConstructor::class)
 abstract class ReaderDatabase : RoomDatabase() {

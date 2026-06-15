@@ -17,6 +17,9 @@ interface BookDao {
     @Query("SELECT * FROM books WHERE id = :id")
     suspend fun getById(id: String): BookEntity?
 
+    @Query("SELECT * FROM books WHERE sourceId = :sourceId AND sourceBookId = :sourceBookId LIMIT 1")
+    suspend fun getBySourceRef(sourceId: String, sourceBookId: String): BookEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(book: BookEntity)
 

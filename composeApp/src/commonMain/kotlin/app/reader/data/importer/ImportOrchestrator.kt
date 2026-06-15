@@ -12,8 +12,18 @@ class ImportOrchestrator(
     private val imageFolderImporter: ImageFolderImporter,
     private val repository: BookRepository,
 ) {
+    data class SourceRef(
+        val sourceId: String,
+        val sourceBookId: String,
+        val sourceUrl: String? = null,
+    )
+
     @OptIn(ExperimentalUuidApi::class)
-    suspend fun import(fileName: String, data: ByteArray): Result<ImportResult> {
+    suspend fun import(
+        fileName: String,
+        data: ByteArray,
+        sourceRef: SourceRef? = null,
+    ): Result<ImportResult> {
         currentCoroutineContext().ensureActive()
 
         val importer = importers.firstOrNull { it.canHandle(fileName) }
@@ -22,7 +32,7 @@ class ImportOrchestrator(
         val bookId = Uuid.random().toString()
         return try {
             val result = importer.import(bookId, fileName, data)
-            saveBook(result)
+            saveBook(result, sourceRef)
             Result.success(result)
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
@@ -35,13 +45,14 @@ class ImportOrchestrator(
     suspend fun importImages(
         files: List<Pair<String, ByteArray>>,
         folderName: String,
+        sourceRef: SourceRef? = null,
     ): Result<ImportResult> {
         currentCoroutineContext().ensureActive()
 
         val bookId = Uuid.random().toString()
         return try {
             val result = imageFolderImporter.importMultiple(bookId, folderName, files)
-            saveBook(result)
+            saveBook(result, sourceRef)
             Result.success(result)
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
@@ -49,7 +60,7 @@ class ImportOrchestrator(
         }
     }
 
-    private suspend fun saveBook(result: ImportResult) {
+    private suspend fun saveBook(result: ImportResult, sourceRef: SourceRef?) {
         val now = currentTimeMillis()
         val entity = BookEntity(
             id = result.bookId,
@@ -60,6 +71,9 @@ class ImportOrchestrator(
             totalPages = result.totalPages,
             addedAt = now,
             lastReadAt = 0L,
+            sourceId = sourceRef?.sourceId,
+            sourceBookId = sourceRef?.sourceBookId,
+            sourceUrl = sourceRef?.sourceUrl,
         )
         repository.insertBook(entity)
     }

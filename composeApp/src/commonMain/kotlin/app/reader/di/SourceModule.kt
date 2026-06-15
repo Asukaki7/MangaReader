@@ -6,6 +6,7 @@ import app.reader.data.source.mock.MockMangaSource
 import app.reader.data.source.mock.MockNovelSource
 import app.reader.data.source.remote.GutendexApi
 import app.reader.data.source.remote.GutendexSource
+import app.reader.data.source.remote.OpdsSource
 import org.koin.dsl.module
 
 /**
@@ -19,14 +20,16 @@ val sourceModule = module {
     single { MockMangaSource() }
     single { GutendexApi(get()) }
     single { GutendexSource(get()) }
+    single { OpdsSource(get(), get()) }
     single {
         SourceRegistry(
             listOf(
                 get<MockNovelSource>(),
                 get<MockMangaSource>(),
                 get<GutendexSource>(),
+                get<OpdsSource>(),
             ),
         )
     }
-    single { SourceImporter(get()) }
+    single { SourceImporter(get(), get()) }
 }

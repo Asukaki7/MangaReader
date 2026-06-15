@@ -29,6 +29,9 @@ class BookRepository(
 
     suspend fun getBook(id: String): Book? = bookDao.getById(id)?.toDomain()
 
+    suspend fun getBookBySourceRef(sourceId: String, sourceBookId: String): Book? =
+        bookDao.getBySourceRef(sourceId, sourceBookId)?.toDomain()
+
     suspend fun insertBook(book: BookEntity) = bookDao.upsert(book)
 
     suspend fun deleteBook(id: String) = bookDao.deleteById(id)
@@ -58,4 +61,7 @@ private fun BookEntity.toDomain(progress: ProgressEntity? = null) = Book(
     currentPage = progress?.currentPage ?: 0,
     addedAt = addedAt,
     lastReadAt = maxOf(lastReadAt, progress?.lastReadAt ?: 0L),
+    sourceId = sourceId,
+    sourceBookId = sourceBookId,
+    sourceUrl = sourceUrl,
 )
