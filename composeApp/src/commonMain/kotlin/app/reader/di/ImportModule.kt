@@ -18,5 +18,5 @@ val importModule = module {
             TxtImporter(get()),
         )
     }
-    single { ImportOrchestrator(get(), get(), get()) }
+    single { ImportOrchestrator(get(), get(), get(), get()) }
 }

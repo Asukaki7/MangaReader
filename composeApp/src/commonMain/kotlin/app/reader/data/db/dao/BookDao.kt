@@ -26,6 +26,9 @@ interface BookDao {
     @Update
     suspend fun update(book: BookEntity)
 
+    @Query("UPDATE books SET coverPath = :coverPath WHERE id = :id")
+    suspend fun updateCoverPath(id: String, coverPath: String)
+
     @Query("DELETE FROM books WHERE id = :id")
     suspend fun deleteById(id: String)
 

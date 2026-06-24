@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,12 +21,14 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -48,7 +51,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.reader.data.importer.ImportProgress
 import app.reader.domain.model.SourceBook
 import app.reader.domain.model.SourceKind
 import app.reader.feature.discovery.component.SourceBookCard
@@ -64,6 +70,7 @@ fun DiscoveryScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+    val uriHandler = LocalUriHandler.current
     var selectedBook by remember { mutableStateOf<SourceBook?>(null) }
     val sheetState = rememberModalBottomSheetState()
 
@@ -187,6 +194,9 @@ fun DiscoveryScreen(
     // 详情 + 导入弹层
     val detail = selectedBook
     if (detail != null) {
+        val detailSource = state.sources.firstOrNull { it.id == detail.sourceId }
+        val supportsImport = detailSource?.supportsImport ?: true
+        val importProgress = state.importProgress.takeIf { state.importingBookId == detail.id }
         ModalBottomSheet(
             onDismissRequest = { selectedBook = null },
             sheetState = sheetState,
@@ -221,21 +231,102 @@ fun DiscoveryScreen(
                 detail.summary?.let {
                     Text(it, style = MaterialTheme.typography.bodyMedium)
                 }
-                Button(
-                    onClick = { viewModel.importBook(detail) },
-                    enabled = state.importingBookId == null,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    if (state.importingBookId == detail.id) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary,
+                if (supportsImport) {
+                    Button(
+                        onClick = { viewModel.importBook(detail) },
+                        enabled = state.importingBookId == null,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (state.importingBookId == detail.id) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        } else {
+                            Text("导入到书架")
+                        }
+                    }
+                    if (importProgress != null) {
+                        ImportProgressView(
+                            progress = importProgress,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = { detail.sourceUrl?.let(uriHandler::openUri) },
+                        enabled = detail.sourceUrl != null,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("打开正版页面")
+                    }
+                    if (detail.sourceUrl == null) {
+                        Text(
+                            text = "该条目没有可打开的正版页面",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
-                        Text("导入到书架")
+                        Text(
+                            text = "正版电子书通常受平台 DRM 保护，请在授权页面阅读；本地书架可导入你已拥有的文件。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImportProgressView(
+    progress: ImportProgress,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        val fraction = progress.fraction
+        if (fraction != null) {
+            LinearProgressIndicator(
+                progress = { fraction },
+                modifier = Modifier.fillMaxWidth(),
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+            )
+        } else {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth(),
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = progress.message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            progress.counterText?.let { counter ->
+                Text(
+                    text = counter,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

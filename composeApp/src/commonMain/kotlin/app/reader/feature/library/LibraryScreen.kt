@@ -168,7 +168,8 @@ fun LibraryScreen(
                 items(books, key = { it.id }) { book ->
                     BookCoverCard(
                         title = book.title,
-                        coverPath = viewModel.coverAbsolutePath(book),
+                        coverPath = book.coverPath,
+                        loadLocalCover = viewModel::loadCoverBytes,
                         progress = if (book.totalPages > 0) {
                             book.currentPage.toFloat() / book.totalPages
                         } else 0f,

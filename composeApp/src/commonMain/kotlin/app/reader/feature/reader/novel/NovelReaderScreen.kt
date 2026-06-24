@@ -13,21 +13,30 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
@@ -35,11 +44,14 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +60,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -75,7 +88,6 @@ import app.reader.feature.reader.component.ReaderRecoveryState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -93,11 +105,14 @@ fun NovelReaderScreen(
     val palette = state.preferences.theme.palette()
     var chromeVisible by remember { mutableStateOf(true) }
     var settingsVisible by remember { mutableStateOf(false) }
+    var chapterListVisible by remember { mutableStateOf(false) }
     var currentChapterTitle by remember { mutableStateOf("") }
     var percentText by remember { mutableStateOf("0%") }
+    val displayChapterTitle = state.currentChapterTitle.ifBlank { currentChapterTitle }
     val deviceController = rememberReaderDeviceController()
     val deviceControls = state.deviceControls
     val hasReadableContent = !state.isLoading && state.errorMessage == null && state.text.isNotBlank()
+    val hasChapterList = state.chapterToc.isNotEmpty()
 
     ReaderDeviceEffect(
         controller = deviceController,
@@ -150,6 +165,8 @@ fun NovelReaderScreen(
                     onPageCountChanged = viewModel::onPageCountChanged,
                     onPageChanged = { page, offset -> viewModel.onPageChanged(page, offset) },
                     onUserPageChanged = { page, offset -> viewModel.onPageChanged(page, offset) },
+                    onPreviousChapterBoundary = viewModel::goToPreviousChapterFromPageBoundary,
+                    onNextChapterBoundary = viewModel::goToNextChapterFromPageBoundary,
                     onReadingMetaChanged = { chapterTitle, percent ->
                         currentChapterTitle = chapterTitle
                         percentText = percent
@@ -162,10 +179,12 @@ fun NovelReaderScreen(
             NovelTopBar(
                 visible = chromeVisible,
                 title = state.bookTitle,
-                chapterTitle = currentChapterTitle,
+                chapterTitle = displayChapterTitle,
                 isBookmarked = state.isCurrentPageBookmarked,
+                hasChapterList = hasChapterList,
                 palette = palette,
                 onBack = { viewModel.closeReader(onClose) },
+                onOpenChapterList = { chapterListVisible = true },
                 onToggleBookmark = {
                     deviceController.performHaptic(ReaderHapticType.MEDIUM)
                     viewModel.toggleBookmark()
@@ -178,6 +197,10 @@ fun NovelReaderScreen(
                 currentPage = state.currentPage,
                 totalPages = state.totalPages,
                 percentText = percentText,
+                chapterTitle = displayChapterTitle,
+                currentChapterIndex = state.currentChapterIndex,
+                chapterCount = state.chapterCount,
+                hasChapterList = hasChapterList,
                 preferences = state.preferences,
                 palette = palette,
                 keepScreenOn = deviceControls.keepScreenOn,
@@ -185,6 +208,9 @@ fun NovelReaderScreen(
                 brightness = deviceControls.brightness,
                 onToggleSettings = { settingsVisible = !settingsVisible },
                 onPageSlide = viewModel::onPageChanged,
+                onOpenChapterList = { chapterListVisible = true },
+                onPreviousChapter = viewModel::goToPreviousChapter,
+                onNextChapter = viewModel::goToNextChapter,
                 onIncreaseFontSize = viewModel::increaseFontSize,
                 onDecreaseFontSize = viewModel::decreaseFontSize,
                 onIncreaseLineHeight = viewModel::increaseLineHeight,
@@ -198,8 +224,21 @@ fun NovelReaderScreen(
         }
     }
 
-    LaunchedEffect(hasReadableContent, chromeVisible, settingsVisible) {
-        if (hasReadableContent && chromeVisible && !settingsVisible) {
+    if (chapterListVisible && hasChapterList) {
+        NovelChapterListSheet(
+            chapters = state.chapterToc,
+            currentChapterIndex = state.currentChapterIndex,
+            palette = palette,
+            onDismiss = { chapterListVisible = false },
+            onSelectChapter = { chapterIndex ->
+                chapterListVisible = false
+                viewModel.goToChapter(chapterIndex)
+            },
+        )
+    }
+
+    LaunchedEffect(hasReadableContent, chromeVisible, settingsVisible, chapterListVisible) {
+        if (hasReadableContent && chromeVisible && !settingsVisible && !chapterListVisible) {
             delay(NOVEL_CHROME_AUTO_HIDE_MS)
             chromeVisible = false
         }
@@ -215,6 +254,8 @@ private fun NovelPagedContent(
     onPageCountChanged: (Int) -> Unit,
     onPageChanged: (Int, Int) -> Unit,
     onUserPageChanged: (Int, Int) -> Unit,
+    onPreviousChapterBoundary: () -> Unit,
+    onNextChapterBoundary: () -> Unit,
     onReadingMetaChanged: (String, String) -> Unit,
 ) {
     val textStyle = TextStyle(
@@ -223,6 +264,8 @@ private fun NovelPagedContent(
         lineHeight = (state.preferences.fontSizeSp * state.preferences.lineHeightMultiplier).sp,
         fontFamily = FontFamily.Serif,
     )
+    val latestOnPreviousChapterBoundary by rememberUpdatedState(onPreviousChapterBoundary)
+    val latestOnNextChapterBoundary by rememberUpdatedState(onNextChapterBoundary)
 
     BoxWithConstraints(
         modifier = Modifier
@@ -246,25 +289,46 @@ private fun NovelPagedContent(
                 heightPx = heightPx,
             )
         }
-        val pageCount = pagination.displayPageCount()
+        val contentPageCount = pagination.displayPageCount()
+        val hasPreviousBoundaryPage = state.chapterToc.isNotEmpty() && state.currentChapterIndex > 0
+        val hasNextBoundaryPage = state.chapterToc.isNotEmpty() &&
+            state.currentChapterIndex < state.chapterCount - 1 &&
+            pagination.isComplete
+        val leadingBoundaryPageCount = if (hasPreviousBoundaryPage) 1 else 0
+        val pagerPageCount = contentPageCount + leadingBoundaryPageCount + if (hasNextBoundaryPage) 1 else 0
         val requestedInitialPage = state.currentPage.coerceAtLeast(0)
-        val initialPage = requestedInitialPage.coerceIn(0, pageCount - 1)
-        val pagerState = rememberPagerState(initialPage = initialPage) { pageCount }
+        val initialPage = requestedInitialPage.coerceIn(0, contentPageCount - 1) + leadingBoundaryPageCount
+        val pagerState = rememberPagerState(initialPage = initialPage) { pagerPageCount }
 
         LaunchedEffect(pagination, requestedInitialPage) {
             pagination.ensureWindow(requestedInitialPage)
             onPageCountChanged(pagination.displayPageCount())
         }
 
-        LaunchedEffect(pageCount, pagination.isComplete) {
+        LaunchedEffect(contentPageCount, pagerPageCount, pagination.isComplete) {
             val displayPageCount = pagination.displayPageCount()
             onPageCountChanged(displayPageCount)
-            if (pagerState.currentPage >= displayPageCount) {
-                pagerState.scrollToPage(displayPageCount - 1)
+            if (pagerState.currentPage >= pagerPageCount) {
+                pagerState.scrollToPage(pagerPageCount - 1)
+            }
+        }
+
+        LaunchedEffect(state.shouldOpenAtChapterEnd, pagination) {
+            if (state.shouldOpenAtChapterEnd) {
+                pagination.ensureComplete()
+                val targetPage = pagination.lastKnownPageIndex()
+                val page = pagination.pageAt(targetPage)
+                if (page != null) {
+                    onPageCountChanged(pagination.displayPageCount())
+                    onPageChanged(targetPage, page.start)
+                }
             }
         }
 
         LaunchedEffect(state.currentPage, pagination.knownPageCount, pagination.isComplete, state.text) {
+            if (state.shouldOpenAtChapterEnd) {
+                return@LaunchedEffect
+            }
             pagination.ensureWindow(state.currentPage)
             val page = pagination.pageAt(state.currentPage.coerceIn(0, pagination.lastKnownPageIndex()))
             val percent = if (page != null && state.text.isNotEmpty()) {
@@ -280,8 +344,12 @@ private fun NovelPagedContent(
             state.currentPage,
             state.currentCharacterOffset,
             state.hasKnownCharacterOffset,
+            state.shouldOpenAtChapterEnd,
             pagination,
         ) {
+            if (state.shouldOpenAtChapterEnd) {
+                return@LaunchedEffect
+            }
             val targetPage = if (state.hasKnownCharacterOffset) {
                 pagination.pageIndexForOffset(state.currentCharacterOffset)
             } else {
@@ -289,8 +357,9 @@ private fun NovelPagedContent(
             }
             pagination.ensureWindow(targetPage)
             val safeTarget = targetPage.coerceIn(0, pagination.lastKnownPageIndex())
-            if (pagerState.currentPage != safeTarget && !pagerState.isScrollInProgress) {
-                pagerState.scrollToPage(safeTarget)
+            val safePagerTarget = safeTarget + leadingBoundaryPageCount
+            if (pagerState.currentPage != safePagerTarget && !pagerState.isScrollInProgress) {
+                pagerState.scrollToPage(safePagerTarget)
             }
             val page = pagination.pageAt(safeTarget)
             if (page != null && (
@@ -303,13 +372,35 @@ private fun NovelPagedContent(
             }
         }
 
-        LaunchedEffect(pagerState, pagination) {
+        LaunchedEffect(
+            pagerState,
+            pagination,
+            hasPreviousBoundaryPage,
+            hasNextBoundaryPage,
+            pagerPageCount,
+            leadingBoundaryPageCount,
+            state.shouldOpenAtChapterEnd,
+        ) {
+            var hasSeenInitialPage = false
             snapshotFlow { pagerState.settledPage }
                 .distinctUntilChanged()
-                .drop(1)
-                .collectLatest { page ->
-                    pagination.ensureWindow(page)
-                    val safePage = page.coerceIn(0, pagination.lastKnownPageIndex())
+                .collectLatest { pagerPage ->
+                    if (hasPreviousBoundaryPage && pagerPage == 0) {
+                        latestOnPreviousChapterBoundary()
+                        return@collectLatest
+                    }
+                    if (hasNextBoundaryPage && pagerPage == pagerPageCount - 1) {
+                        latestOnNextChapterBoundary()
+                        return@collectLatest
+                    }
+                    if (!hasSeenInitialPage || state.shouldOpenAtChapterEnd) {
+                        hasSeenInitialPage = true
+                        return@collectLatest
+                    }
+
+                    val contentPage = pagerPage - leadingBoundaryPageCount
+                    pagination.ensureWindow(contentPage)
+                    val safePage = contentPage.coerceIn(0, pagination.lastKnownPageIndex())
                     val pageData = pagination.pageAt(safePage)
                     if (pageData != null) {
                         onUserPageChanged(safePage, pageData.start)
@@ -326,26 +417,58 @@ private fun NovelPagedContent(
                     detectTapGestures(onTap = { onTap() })
                 },
             key = { it },
-        ) { page ->
-            LaunchedEffect(page, pagination) {
-                pagination.ensureWindow(page)
-                onPageCountChanged(pagination.displayPageCount())
+        ) { pagerPage ->
+            val isPreviousBoundaryPage = hasPreviousBoundaryPage && pagerPage == 0
+            val isNextBoundaryPage = hasNextBoundaryPage && pagerPage == pagerPageCount - 1
+            val contentPage = pagerPage - leadingBoundaryPageCount
+
+            LaunchedEffect(contentPage, pagination, isPreviousBoundaryPage, isNextBoundaryPage) {
+                if (!isPreviousBoundaryPage && !isNextBoundaryPage) {
+                    pagination.ensureWindow(contentPage)
+                    onPageCountChanged(pagination.displayPageCount())
+                }
             }
 
-            val pageData = pagination.pageAt(page)
-            if (pageData == null) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = palette.accent)
-                }
-            } else {
-                Text(
-                    text = pageData.text,
-                    style = textStyle,
-                    overflow = TextOverflow.Clip,
-                    modifier = Modifier.fillMaxSize(),
+            when {
+                isPreviousBoundaryPage -> NovelChapterBoundaryPage(
+                    text = "正在进入上一章",
+                    palette = palette,
                 )
+                isNextBoundaryPage -> NovelChapterBoundaryPage(
+                    text = "正在进入下一章",
+                    palette = palette,
+                )
+                else -> {
+                    val pageData = pagination.pageAt(contentPage)
+                    if (pageData == null) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = palette.accent)
+                        }
+                    } else {
+                        Text(
+                            text = pageData.text,
+                            style = textStyle,
+                            overflow = TextOverflow.Clip,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun NovelChapterBoundaryPage(
+    text: String,
+    palette: NovelPalette,
+) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = palette.content.copy(alpha = 0.68f),
+        )
     }
 }
 
@@ -355,8 +478,10 @@ private fun NovelTopBar(
     title: String,
     chapterTitle: String,
     isBookmarked: Boolean,
+    hasChapterList: Boolean,
     palette: NovelPalette,
     onBack: () -> Unit,
+    onOpenChapterList: () -> Unit,
     onToggleBookmark: () -> Unit,
 ) {
     AnimatedVisibility(
@@ -397,6 +522,15 @@ private fun NovelTopBar(
                     )
                 }
             }
+            if (hasChapterList) {
+                IconButton(onClick = onOpenChapterList) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.FormatListBulleted,
+                        contentDescription = "打开章节目录",
+                        tint = palette.chromeContent,
+                    )
+                }
+            }
             IconButton(onClick = onToggleBookmark) {
                 Icon(
                     imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
@@ -409,12 +543,119 @@ private fun NovelTopBar(
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
+private fun NovelChapterListSheet(
+    chapters: List<NovelChapterTocItem>,
+    currentChapterIndex: Int,
+    palette: NovelPalette,
+    onDismiss: () -> Unit,
+    onSelectChapter: (Int) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState()
+    val initialIndex = currentChapterIndex.coerceIn(0, (chapters.size - 1).coerceAtLeast(0))
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = palette.background,
+        contentColor = palette.content,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "章节目录",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = palette.content,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "${chapters.size} 章",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.content.copy(alpha = 0.64f),
+                )
+            }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 560.dp),
+                contentPadding = PaddingValues(bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                itemsIndexed(
+                    items = chapters,
+                    key = { _, chapter -> chapter.id },
+                ) { _, chapter ->
+                    val selected = chapter.index == currentChapterIndex
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                color = if (selected) {
+                                    palette.accent.copy(alpha = 0.16f)
+                                } else {
+                                    Color.Transparent
+                                },
+                                shape = RoundedCornerShape(8.dp),
+                            )
+                            .clickable(
+                                onClickLabel = "跳转到${chapter.title}",
+                                onClick = { onSelectChapter(chapter.index) },
+                            )
+                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "${chapter.index + 1}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.content.copy(alpha = 0.56f),
+                            modifier = Modifier.widthIn(min = 34.dp),
+                        )
+                        Text(
+                            text = chapter.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.content,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = "当前章节",
+                                tint = palette.accent,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun NovelBottomBar(
     visible: Boolean,
     settingsVisible: Boolean,
     currentPage: Int,
     totalPages: Int,
     percentText: String,
+    chapterTitle: String,
+    currentChapterIndex: Int,
+    chapterCount: Int,
+    hasChapterList: Boolean,
     preferences: NovelReaderPreferences,
     palette: NovelPalette,
     keepScreenOn: Boolean,
@@ -422,6 +663,9 @@ private fun NovelBottomBar(
     brightness: Float,
     onToggleSettings: () -> Unit,
     onPageSlide: (Int) -> Unit,
+    onOpenChapterList: () -> Unit,
+    onPreviousChapter: () -> Unit,
+    onNextChapter: () -> Unit,
     onIncreaseFontSize: () -> Unit,
     onDecreaseFontSize: () -> Unit,
     onIncreaseLineHeight: () -> Unit,
@@ -444,11 +688,23 @@ private fun NovelBottomBar(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(palette.chrome)
                 .windowInsetsPadding(WindowInsets.navigationBars)
+                .background(palette.chrome)
                 .padding(horizontal = 14.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            if (chapterCount > 1) {
+                NovelChapterNavigationRow(
+                    chapterTitle = chapterTitle,
+                    currentChapterIndex = currentChapterIndex,
+                    chapterCount = chapterCount,
+                    hasChapterList = hasChapterList,
+                    palette = palette,
+                    onOpenChapterList = onOpenChapterList,
+                    onPreviousChapter = onPreviousChapter,
+                    onNextChapter = onNextChapter,
+                )
+            }
             NovelPageProgressRow(
                 currentPage = safeCurrentPage,
                 totalPages = safeTotalPages,
@@ -474,6 +730,62 @@ private fun NovelBottomBar(
                     onBrightnessChange = onBrightnessChange,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun NovelChapterNavigationRow(
+    chapterTitle: String,
+    currentChapterIndex: Int,
+    chapterCount: Int,
+    hasChapterList: Boolean,
+    palette: NovelPalette,
+    onOpenChapterList: () -> Unit,
+    onPreviousChapter: () -> Unit,
+    onNextChapter: () -> Unit,
+) {
+    val safeIndex = currentChapterIndex.coerceIn(0, chapterCount - 1)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        CompactChromeIconButton(
+            contentDescription = "上一章",
+            onClick = onPreviousChapter,
+            enabled = safeIndex > 0,
+        ) {
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = null, tint = palette.chromeContent)
+        }
+        CompactChromeIconButton(
+            contentDescription = "打开章节目录",
+            onClick = onOpenChapterList,
+            enabled = hasChapterList,
+        ) {
+            Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, contentDescription = null, tint = palette.chromeContent)
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "${safeIndex + 1} / $chapterCount",
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.chromeContent.copy(alpha = 0.72f),
+                maxLines = 1,
+            )
+            Text(
+                text = chapterTitle.ifBlank { "当前章节" },
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.chromeContent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        CompactChromeIconButton(
+            contentDescription = "下一章",
+            onClick = onNextChapter,
+            enabled = safeIndex < chapterCount - 1,
+        ) {
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = palette.chromeContent)
         }
     }
 }
@@ -636,12 +948,17 @@ private fun ReaderSettingStepper(
 private fun CompactChromeIconButton(
     contentDescription: String,
     onClick: () -> Unit,
+    enabled: Boolean = true,
     icon: @Composable () -> Unit,
 ) {
     Box(
         modifier = Modifier
             .size(36.dp)
-            .clickable(onClickLabel = contentDescription, onClick = onClick),
+            .clickable(
+                enabled = enabled,
+                onClickLabel = contentDescription,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         icon()
@@ -701,7 +1018,16 @@ private class NovelPaginationCache(
     }
 
     fun ensureWindow(page: Int, ahead: Int = NOVEL_PAGE_CACHE_AHEAD) {
-        ensurePage((page + ahead).coerceAtLeast(0))
+        val targetPage = if (page > Int.MAX_VALUE - ahead) {
+            Int.MAX_VALUE
+        } else {
+            page + ahead
+        }
+        ensurePage(targetPage.coerceAtLeast(0))
+    }
+
+    fun ensureComplete() {
+        ensurePage(Int.MAX_VALUE)
     }
 
     fun pageIndexForOffset(offset: Int): Int {

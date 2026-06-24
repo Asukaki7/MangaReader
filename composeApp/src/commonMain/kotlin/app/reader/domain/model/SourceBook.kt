@@ -5,7 +5,7 @@ enum class SourceKind { MANGA, NOVEL }
 
 /** 发现页封面引用：打包内置资源 / 远程 URL；为 null 时由 UI 生成首字 monogram。 */
 sealed interface CoverRef {
-    /** 打包在 composeResources 下的资源路径（如 "files/manga_sample/cover.png"）。 */
+    /** 打包在 composeResources 下的资源路径。 */
     data class Bundled(val path: String) : CoverRef
 
     /** 远程图片 URL（HTTPS）。 */

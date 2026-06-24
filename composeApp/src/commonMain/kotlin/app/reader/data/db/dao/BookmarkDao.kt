@@ -13,8 +13,19 @@ interface BookmarkDao {
     @Query("SELECT * FROM bookmarks WHERE bookId = :bookId ORDER BY createdAt DESC")
     fun observeByBook(bookId: String): Flow<List<BookmarkEntity>>
 
-    @Query("SELECT * FROM bookmarks WHERE bookId = :bookId AND page = :page LIMIT 1")
-    suspend fun getByBookAndPage(bookId: String, page: Int): BookmarkEntity?
+    @Query(
+        """
+        SELECT * FROM bookmarks
+        WHERE bookId = :bookId
+          AND page = :page
+          AND (
+            (:chapterId IS NULL AND chapterId IS NULL)
+            OR chapterId = :chapterId
+          )
+        LIMIT 1
+        """,
+    )
+    suspend fun getByBookChapterAndPage(bookId: String, chapterId: String?, page: Int): BookmarkEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(bookmark: BookmarkEntity)

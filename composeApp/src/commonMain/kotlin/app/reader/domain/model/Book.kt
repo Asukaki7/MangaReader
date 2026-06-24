@@ -4,6 +4,7 @@ enum class BookType {
     PDF,
     CBZ,
     IMAGE_FOLDER,
+    REMOTE_MANGA,
     TXT,
     EPUB,
 }

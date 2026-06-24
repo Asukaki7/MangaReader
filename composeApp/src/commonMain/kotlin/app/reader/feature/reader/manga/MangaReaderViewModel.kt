@@ -6,13 +6,19 @@ import androidx.lifecycle.viewModelScope
 import app.reader.core.FileVault
 import app.reader.core.PdfPageRenderer
 import app.reader.core.createPdfRenderer
+import app.reader.data.db.entity.ChapterEntity
 import app.reader.data.db.entity.ProgressEntity
 import app.reader.data.importer.currentTimeMillis
 import app.reader.data.repository.BookRepository
 import app.reader.data.repository.MangaReaderPreferencesRepository
 import app.reader.data.repository.ReaderDeviceControls
 import app.reader.data.repository.ReaderDeviceControlsRepository
+import app.reader.data.repository.ReaderBookmark
 import app.reader.data.repository.ReadingExperienceRepository
+import app.reader.data.source.RemoteMangaPage
+import app.reader.data.source.RemoteMangaSource
+import app.reader.data.source.SourceRegistry
+import app.reader.domain.model.Book
 import app.reader.domain.model.BookType
 import app.reader.domain.model.MangaReadingMode
 import kotlinx.coroutines.CancellationException
@@ -26,13 +32,27 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.decodeToImageBitmap
 
 private const val PROGRESS_SAVE_DELAY_MS = 500L
+private const val LAST_PAGE_REQUEST = Int.MAX_VALUE
+
+data class MangaChapterTocItem(
+    val id: String,
+    val title: String,
+    val index: Int,
+    val pageCount: Int,
+)
 
 data class MangaReaderUiState(
     val bookTitle: String = "",
     val currentPage: Int = 0,
     val totalPages: Int = 0,
+    val currentChapterId: String? = null,
+    val currentChapterTitle: String = "",
+    val currentChapterIndex: Int = 0,
+    val chapterCount: Int = 1,
+    val chapterToc: List<MangaChapterTocItem> = emptyList(),
     val isRtl: Boolean = false,
     val readingMode: MangaReadingMode = MangaReadingMode.HORIZONTAL,
     val defaultReadingMode: MangaReadingMode = MangaReadingMode.HORIZONTAL,
@@ -42,8 +62,9 @@ data class MangaReaderUiState(
     val isLoading: Boolean = true,
     val errorMessage: String? = null,
     val deviceControls: ReaderDeviceControls = ReaderDeviceControls(),
-    // IMAGE_FOLDER / CBZ: 绝对路径列表；PDF: 为空，走 renderPdfPage
+    // IMAGE_FOLDER / CBZ: 绝对路径列表；REMOTE_MANGA: remotePages；PDF: 二者为空，走 renderPdfPage。
     val imagePaths: List<String> = emptyList(),
+    val remotePages: List<RemoteMangaPage> = emptyList(),
     val isPdf: Boolean = false,
 )
 
@@ -51,6 +72,7 @@ class MangaReaderViewModel(
     private val bookId: String,
     private val repository: BookRepository,
     private val fileVault: FileVault,
+    private val sourceRegistry: SourceRegistry,
     private val preferencesRepository: MangaReaderPreferencesRepository,
     private val readingExperienceRepository: ReadingExperienceRepository,
     private val deviceControlsRepository: ReaderDeviceControlsRepository,
@@ -63,6 +85,10 @@ class MangaReaderViewModel(
     private var saveJob: Job? = null
     private val bookmarkedPages = MutableStateFlow<Set<Int>>(emptySet())
     private var hasPendingProgressSave = false
+    private var chapterEntities: List<ChapterEntity> = emptyList()
+    private var latestBookmarks: List<ReaderBookmark> = emptyList()
+    private var currentBook: Book? = null
+    private val remotePageBitmapCache = mutableMapOf<String, ImageBitmap>()
 
     // 记录需要恢复的初始页码，供 Screen 层读取一次
     private val _savedPage = MutableStateFlow(0)
@@ -112,23 +138,27 @@ class MangaReaderViewModel(
     private fun observeBookmarks() {
         viewModelScope.launch {
             readingExperienceRepository.observeBookmarks(bookId).collect { bookmarks ->
-                val pages = bookmarks.map { it.page }.toSet()
-                bookmarkedPages.value = pages
-                _state.update { state ->
-                    state.copy(isCurrentPageBookmarked = state.currentPage in pages)
-                }
+                latestBookmarks = bookmarks
+                updateBookmarkState()
             }
         }
     }
 
     private fun loadBook() {
         viewModelScope.launch {
+            chapterEntities = emptyList()
             _state.update {
                 it.copy(
                     isLoading = true,
                     errorMessage = null,
                     totalPages = 0,
+                    currentChapterId = null,
+                    currentChapterTitle = "",
+                    currentChapterIndex = 0,
+                    chapterCount = 1,
+                    chapterToc = emptyList(),
                     imagePaths = emptyList(),
+                    remotePages = emptyList(),
                     isPdf = false,
                 )
             }
@@ -138,15 +168,36 @@ class MangaReaderViewModel(
             }
 
             try {
+                currentBook = book
                 _state.update { it.copy(bookTitle = book.title) }
 
                 // 恢复阅读进度
                 val progress = repository.observeProgress(bookId).first()
                 val savedCurrentPage = progress?.currentPage ?: 0
+                chapterEntities = repository.getChapters(bookId)
+                if (chapterEntities.isNotEmpty() && book.type != BookType.PDF) {
+                    val savedChapterId = progress?.chapterId
+                    val savedChapterIndex = savedChapterId
+                        ?.let { chapterId -> chapterEntities.indexOfFirst { it.id == chapterId } }
+                        ?.takeIf { it >= 0 }
+                        ?: 0
+                    val savedPage = if (chapterEntities.getOrNull(savedChapterIndex)?.id == savedChapterId) {
+                        savedCurrentPage
+                    } else {
+                        0
+                    }
+                    loadChapterImages(
+                        book = book,
+                        chapterIndex = savedChapterIndex,
+                        initialPage = savedPage,
+                    )
+                    return@launch
+                }
 
                 when (book.type) {
                     BookType.PDF -> loadPdf(savedCurrentPage)
                     BookType.IMAGE_FOLDER, BookType.CBZ -> loadImages(savedCurrentPage)
+                    BookType.REMOTE_MANGA -> showLoadError("远程漫画缺少章节目录")
                     else -> showLoadError("当前文件不是漫画格式")
                 }
             } catch (e: CancellationException) {
@@ -155,6 +206,53 @@ class MangaReaderViewModel(
                 showLoadError(e.message ?: "漫画加载失败，请重试")
             }
         }
+    }
+
+    private suspend fun loadChapterImages(
+        book: Book,
+        chapterIndex: Int,
+        initialPage: Int,
+    ) {
+        val chapter = chapterEntities.getOrNull(chapterIndex)
+            ?: error("找不到漫画章节")
+        remotePageBitmapCache.clear()
+
+        val remotePages = if (book.type == BookType.REMOTE_MANGA) {
+            loadRemoteChapterPages(book, chapter)
+        } else {
+            emptyList()
+        }
+        val files = if (book.type == BookType.REMOTE_MANGA) {
+            emptyList()
+        } else {
+            chapterImagePaths(chapter.filePath)
+        }
+        val pageCount = if (book.type == BookType.REMOTE_MANGA) remotePages.size else files.size
+        if (pageCount <= 0) {
+            error("章节没有可显示的图片页面")
+        }
+
+        val startPage = initialPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+        _savedPage.value = startPage
+        _state.update {
+            it.copy(
+                bookTitle = book.title,
+                imagePaths = files,
+                remotePages = remotePages,
+                totalPages = pageCount,
+                currentPage = startPage,
+                currentChapterId = chapter.id,
+                currentChapterTitle = chapter.title,
+                currentChapterIndex = chapterIndex,
+                chapterCount = chapterEntities.size.coerceAtLeast(1),
+                chapterToc = chapterEntities.toTocItems(),
+                isCurrentPageBookmarked = startPage in bookmarkedPages.value,
+                isPdf = false,
+                isLoading = false,
+                errorMessage = null,
+            )
+        }
+        updateBookmarkState()
     }
 
     private suspend fun loadImages(savedCurrentPage: Int) {
@@ -173,8 +271,14 @@ class MangaReaderViewModel(
         _state.update {
             it.copy(
                 imagePaths = files,
+                remotePages = emptyList(),
                 totalPages = files.size,
                 currentPage = startPage,
+                currentChapterId = null,
+                currentChapterTitle = "",
+                currentChapterIndex = 0,
+                chapterCount = 1,
+                chapterToc = emptyList(),
                 isCurrentPageBookmarked = startPage in bookmarkedPages.value,
                 isPdf = false,
                 isLoading = false,
@@ -212,6 +316,13 @@ class MangaReaderViewModel(
             it.copy(
                 totalPages = pageCount,
                 currentPage = startPage,
+                currentChapterId = null,
+                currentChapterTitle = "",
+                currentChapterIndex = 0,
+                chapterCount = 1,
+                chapterToc = emptyList(),
+                imagePaths = emptyList(),
+                remotePages = emptyList(),
                 isCurrentPageBookmarked = startPage in bookmarkedPages.value,
                 isPdf = true,
                 isLoading = false,
@@ -242,9 +353,107 @@ class MangaReaderViewModel(
                 isLoading = false,
                 errorMessage = message,
                 totalPages = 0,
+                currentChapterId = null,
+                currentChapterTitle = "",
+                currentChapterIndex = 0,
+                chapterCount = 1,
+                chapterToc = emptyList(),
                 imagePaths = emptyList(),
+                remotePages = emptyList(),
                 isPdf = false,
             )
+        }
+    }
+
+    private suspend fun chapterImagePaths(directory: String): List<String> =
+        fileVault.list(directory)
+            .filter { it.contains("page_") }
+            .sorted()
+            .map { fileVault.absolutePath("$directory/$it") }
+
+    private suspend fun loadRemoteChapterPages(book: Book, chapter: ChapterEntity): List<RemoteMangaPage> {
+        val sourceId = book.sourceId ?: error("远程漫画缺少来源信息")
+        val sourceBookId = book.sourceBookId ?: error("远程漫画缺少源站书籍标识")
+        val source = sourceRegistry.byId(sourceId) as? RemoteMangaSource
+            ?: error("当前版本未注册远程漫画源：$sourceId")
+        return source.loadRemoteMangaPages(
+            sourceBookId = sourceBookId,
+            sourceChapterId = chapter.filePath,
+        )
+    }
+
+    suspend fun loadRemotePage(pageIndex: Int): ImageBitmap? {
+        val currentState = _state.value
+        val page = currentState.remotePages.getOrNull(pageIndex) ?: return null
+        val cacheKey = "${currentState.currentChapterId}:${pageIndex}:${page.id}"
+        remotePageBitmapCache[cacheKey]?.let { return it }
+        return try {
+            val bytes = page.load()
+            val bitmap = withContext(Dispatchers.Default) {
+                bytes.decodeToImageBitmap()
+            }
+            remotePageBitmapCache[cacheKey] = bitmap
+            bitmap
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun switchChapterBy(delta: Int, initialPage: Int = 0) {
+        switchChapterTo(
+            targetIndex = _state.value.currentChapterIndex + delta,
+            initialPage = initialPage,
+        )
+    }
+
+    private fun switchChapterTo(targetIndex: Int, initialPage: Int) {
+        if (targetIndex !in chapterEntities.indices) return
+        if (targetIndex == _state.value.currentChapterIndex) return
+
+        viewModelScope.launch {
+            val previousPage = _state.value.currentPage
+            val book = currentBook ?: run {
+                showLoadError("找不到这本书")
+                return@launch
+            }
+            saveJob?.cancel()
+            runCatching { persistReadingPosition(previousPage) }
+            _state.update {
+                it.copy(
+                    isLoading = true,
+                    errorMessage = null,
+                    totalPages = 0,
+                    currentPage = initialPage.coerceAtLeast(0),
+                    imagePaths = emptyList(),
+                    remotePages = emptyList(),
+                    isPdf = false,
+                )
+            }
+            try {
+                loadChapterImages(
+                    book = book,
+                    chapterIndex = targetIndex,
+                    initialPage = initialPage,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showLoadError(e.message ?: "章节加载失败，请重试")
+            }
+        }
+    }
+
+    private fun updateBookmarkState() {
+        val currentState = _state.value
+        val pages = latestBookmarks
+            .filter { it.chapterId == currentState.currentChapterId }
+            .map { it.page }
+            .toSet()
+        bookmarkedPages.value = pages
+        _state.update { state ->
+            state.copy(isCurrentPageBookmarked = state.currentPage in pages)
         }
     }
 
@@ -297,6 +506,7 @@ class MangaReaderViewModel(
         repository.updateProgress(
             ProgressEntity(
                 bookId = bookId,
+                chapterId = _state.value.currentChapterId,
                 currentPage = safePage,
                 totalPages = totalPages,
                 lastReadAt = timestamp,
@@ -311,15 +521,42 @@ class MangaReaderViewModel(
     }
 
     fun toggleBookmark() {
-        val page = _state.value.currentPage
+        val currentState = _state.value
+        val page = currentState.currentPage
+        val chapterTitle = currentState.currentChapterTitle
         viewModelScope.launch {
             readingExperienceRepository.toggleBookmark(
                 bookId = bookId,
+                chapterId = currentState.currentChapterId,
                 page = page,
-                note = "第 ${page + 1} 页",
+                note = if (chapterTitle.isBlank()) {
+                    "第 ${page + 1} 页"
+                } else {
+                    "$chapterTitle · 第 ${page + 1} 页"
+                },
                 createdAt = currentTimeMillis(),
             )
         }
+    }
+
+    fun goToPreviousChapter() {
+        switchChapterBy(-1)
+    }
+
+    fun goToNextChapter() {
+        switchChapterBy(1)
+    }
+
+    fun goToPreviousChapterFromPageBoundary() {
+        switchChapterBy(-1, initialPage = LAST_PAGE_REQUEST)
+    }
+
+    fun goToNextChapterFromPageBoundary() {
+        switchChapterBy(1)
+    }
+
+    fun goToChapter(index: Int) {
+        switchChapterTo(targetIndex = index, initialPage = 0)
     }
 
     fun toggleChrome() {
@@ -349,3 +586,13 @@ class MangaReaderViewModel(
         pdfRenderer = null
     }
 }
+
+private fun List<ChapterEntity>.toTocItems(): List<MangaChapterTocItem> =
+    mapIndexed { index, chapter ->
+        MangaChapterTocItem(
+            id = chapter.id,
+            title = chapter.title.ifBlank { "第 ${index + 1} 章" },
+            index = index,
+            pageCount = chapter.pageCount,
+        )
+    }

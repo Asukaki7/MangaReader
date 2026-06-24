@@ -2,6 +2,8 @@ package app.reader.feature.discovery
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.reader.data.importer.ImportPhase
+import app.reader.data.importer.ImportProgress
 import app.reader.data.source.BookSource
 import app.reader.data.source.PagedBookSource
 import app.reader.data.source.SourceImporter
@@ -25,6 +27,7 @@ data class SourceTab(
     val id: String,
     val name: String,
     val kind: SourceKind,
+    val supportsImport: Boolean,
 )
 
 /** 刚导入成功的本地书引用，供「立即阅读」按正确类型跳转阅读器。 */
@@ -55,6 +58,7 @@ data class DiscoveryUiState(
     val isLoadingMore: Boolean = false,
     val errorMessage: String? = null,
     val importingBookId: String? = null,
+    val importProgress: ImportProgress? = null,
     val pendingFeedback: ImportFeedback? = null,
 )
 
@@ -79,7 +83,7 @@ class DiscoveryViewModel(
     private var feedbackSeq = 0L
 
     init {
-        val tabs = registry.all().map { SourceTab(it.id, it.name, it.kind) }
+        val tabs = registry.all().map { SourceTab(it.id, it.name, it.kind, it.supportsImport) }
         _state.update {
             it.copy(sources = tabs, selectedSourceId = tabs.firstOrNull()?.id)
         }
@@ -165,10 +169,42 @@ class DiscoveryViewModel(
     fun importBook(book: SourceBook) {
         if (_state.value.importingBookId != null) return
         val source = registry.byId(book.sourceId) ?: return
-        _state.update { it.copy(importingBookId = book.id) }
+        if (!source.supportsImport) {
+            _state.update {
+                it.copy(
+                    pendingFeedback = ImportFeedback(
+                        seq = feedbackSeq++,
+                        message = "这本书需要在正版页面阅读或购买",
+                        imported = null,
+                    ),
+                )
+            }
+            return
+        }
+        _state.update {
+            it.copy(
+                importingBookId = book.id,
+                importProgress = ImportProgress(
+                    phase = ImportPhase.PREPARING,
+                    message = "正在准备导入《${book.title}》",
+                ),
+            )
+        }
         viewModelScope.launch {
             val outcome = runCatching {
-                importer.import(book) { source.fetchContent(book) }.getOrThrow()
+                importer.import(
+                    book = book,
+                    onProgress = { progress ->
+                        _state.update { current ->
+                            if (current.importingBookId == book.id) {
+                                current.copy(importProgress = progress)
+                            } else {
+                                current
+                            }
+                        }
+                    },
+                    fetchContent = { source.fetchContent(book) },
+                ).getOrThrow()
             }
             val feedback = outcome.fold(
                 onSuccess = { resultRef ->
@@ -193,7 +229,13 @@ class DiscoveryViewModel(
                     )
                 },
             )
-            _state.update { it.copy(importingBookId = null, pendingFeedback = feedback) }
+            _state.update {
+                it.copy(
+                    importingBookId = null,
+                    importProgress = null,
+                    pendingFeedback = feedback,
+                )
+            }
         }
     }
 

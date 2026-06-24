@@ -14,6 +14,7 @@ private const val HISTORY_SESSION_MERGE_WINDOW_MS = 30L * 60L * 1000L
 data class ReaderBookmark(
     val id: Long,
     val bookId: String,
+    val chapterId: String?,
     val page: Int,
     val note: String,
     val createdAt: Long,
@@ -47,18 +48,20 @@ class ReadingExperienceRepository(
 
     suspend fun toggleBookmark(
         bookId: String,
+        chapterId: String?,
         page: Int,
         note: String,
         createdAt: Long,
     ) {
         val safePage = page.coerceAtLeast(0)
-        val existing = bookmarkDao.getByBookAndPage(bookId, safePage)
+        val existing = bookmarkDao.getByBookChapterAndPage(bookId, chapterId, safePage)
         if (existing != null) {
             bookmarkDao.deleteById(existing.id)
         } else {
             bookmarkDao.insert(
                 BookmarkEntity(
                     bookId = bookId,
+                    chapterId = chapterId,
                     page = safePage,
                     note = note,
                     createdAt = createdAt,
@@ -99,6 +102,7 @@ class ReadingExperienceRepository(
 private fun BookmarkEntity.toDomain() = ReaderBookmark(
     id = id,
     bookId = bookId,
+    chapterId = chapterId,
     page = page,
     note = note,
     createdAt = createdAt,

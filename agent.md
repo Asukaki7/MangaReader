@@ -3,7 +3,7 @@
 > 本文件是项目的「架构北极星」。当上下文打满或新成员（含 AI Agent）介入时，先读这里。
 > 任何 PR 涉及【新增模块 / 新增 expect / 改变路由 / 改变表结构 / 引入新依赖】必须同步更新对应小节。
 
-最近更新：M7+ 收尾——小说翻页取消触感、小说分页改为当前页后 20 页增量缓存
+最近更新：M7++——漫蛙2改为书架快照导入，阅读器按章节懒加载图片
 
 ---
 
@@ -37,6 +37,8 @@
 | 持久化 | Room KMP | 2.7.1 | M1 落地，KSP 2.3.7 |
 | SQLite | SQLite Bundled | 2.5.0 | Room 底层引擎 |
 | 网络 | Ktor Client | 3.4.2 | M7 落地（Android OkHttp / iOS Darwin 引擎，引擎走平台依赖自动发现） |
+| 网络测试 | Ktor MockEngine | 3.4.2 | commonTest 覆盖远程源下载边界 |
+| 协程测试 | kotlinx-coroutines-test | 1.10.2 | commonTest 使用 `runTest` 验证 suspend 下载逻辑 |
 | 远程图片 | Coil 3 + coil-network-ktor3 | 3.0.4 | M7 接入网络封面 |
 | 压缩包 | okio + 自实现 ZIP | — | M1 落地 |
 | EPUB | 自实现轻量解析（计划） | — | M1 引入 |
@@ -90,18 +92,17 @@ composeApp/src/
 │  │   │   ├─ ReadingExperienceRepository.kt # 历史与书签体验聚合
 │  │   │   └─ ReaderDeviceControlsRepository.kt # 阅读器常亮/亮度偏好（漫画小说共享、持久化）
 │  │   └─ source/                  # 书源插件化（M6 骨架 / M7 远程源）
-│  │       ├─ BookSource.kt        # 统一书源接口 + SourceContent（SingleFile/ImagePages）+ PagedBookSource/SourcePage
+│  │       ├─ BookSource.kt        # 统一书源接口 + SourceContent（SingleFile/ChapteredNovel/ImagePages/ChapteredImagePages/RemoteMangaSnapshot）+ PagedBookSource/SourcePage/RemoteMangaSource
 │  │       ├─ SourceRegistry.kt    # 书源注册中心
 │  │       ├─ SourceImporter.kt    # 源内容 → ImportOrchestrator 落地 + 来源去重
-│  │       ├─ mock/                # MockNovelSource / MockMangaSource / SampleAssets
-│  │       └─ remote/              # GutendexSource / OpdsSource（M7/M7+ 远程源）
+│  │       └─ remote/              # GutendexSource / SfacgSource / ChingWinSource / CopyMangaSource / ManwaYuSource / OpdsSource（M7/M7+ 远程源）
 │  ├─ di/                         # Koin 模块
 │  │   ├─ AppModule.kt
 │  │   ├─ DatabaseModule.kt
 │  │   ├─ ImportModule.kt
 │  │   ├─ NetworkModule.kt         # M7 全局 HttpClient
 │  │   ├─ RepositoryModule.kt
-│  │   ├─ SourceModule.kt          # 书源/注册中心/导入器（M7 追加 Gutendex，M7+ 追加 OPDS）
+│  │   ├─ SourceModule.kt          # 书源/注册中心/导入器（Gutendex、SF、漫蛙2、青文/CopyManga 正版入口与 OPDS）
 │  │   └─ ViewModelModule.kt
 │  ├─ domain/
 │  │   └─ model/                  # Book, BookType, Chapter, ReadingProgress, MangaReadingMode, NovelReaderTheme, SourceBook/SourceKind/CoverRef
@@ -127,9 +128,9 @@ composeApp/src/
 │         │   ├─ CompactReaderSlider.kt # 阅读器沉浸式蒙层紧凑滑块
 │         │   ├─ ReadingDeviceControls.kt # 常亮与亮度控制
 │         │   └─ ReaderRecoveryState.kt   # 阅读器错误/空内容恢复状态
-│         ├─ manga/               # 漫画阅读器（M2/M3）
-│         │   ├─ MangaReaderScreen.kt    # 横翻 / 韩漫竖滚 / 双页平铺 + 沉浸式阅读
-│         │   ├─ MangaReaderViewModel.kt # 页面加载 / 进度持久化 / PDF 渲染 / 模式偏好
+│         ├─ manga/               # 漫画阅读器（M2/M3/M7++）
+│         │   ├─ MangaReaderScreen.kt    # 横翻 / 韩漫竖滚 / 双页平铺 + 章节目录 + 沉浸式阅读
+│         │   ├─ MangaReaderViewModel.kt # 页面/章节加载 / 进度持久化 / PDF 渲染 / 模式偏好
 │         │   └─ component/
 │         │       ├─ ZoomableImage.kt    # 双指缩放 + 双击切换 + 平移
 │         │       └─ ReaderChrome.kt     # 顶栏/底栏 + AnimatedVisibility
@@ -184,7 +185,7 @@ flowchart LR
 |---|---|---|---|
 | `VideoEngine` | M8 | `AVPlayer` | ExoPlayer |
 
-> M6 Source 插件化**未新增任何 expect/actual**：Mock 源用 commonMain `Res.readBytes` 读取打包的内置示例资源（`composeResources/files/`），并用既有 `ImportOrchestrator` 落地，全部逻辑在 commonMain。
+> M6 Source 插件化**未新增任何 expect/actual**：早期 Mock 源曾用 commonMain 打包资源验证闭环，M7++ 已移除；真实源继续复用 `ImportOrchestrator` 与 `SourceImporter` 落地或走正版外链。
 >
 > M7 网络层**同样未新增 expect/actual**：Ktor `HttpClient { }` 从 classpath 自动发现引擎——androidMain 提供 `ktor-client-okhttp`、iosMain 提供 `ktor-client-darwin`，`buildHttpClient()` 全在 commonMain。
 
@@ -213,9 +214,13 @@ flowchart LR
 - [x] **M3 漫画阅读器 v2** · 2026-05-18 · 韩漫 LazyColumn 竖滚、双页 spread pager 自动两页切换、设置页全局默认模式、阅读器内单本模式覆盖、FileVault JSON 偏好持久化
 - [x] **M4 小说阅读器** · 2026-05-28 · TXT 正文加载、UTF-8/UTF-16/GB18030 编码兼容、按视口实时分页、字号 12–28、行距调节、米黄/夜间/OLED/护眼绿主题、章节标题识别与连续分页、字数百分比进度、进度防抖持久化
 - [x] **M5 体验完善** · 2026-05-29 · 历史列表、30 分钟阅读会话合并、漫画/小说书签切换、最近阅读排序、书架进度同步、阅读器常亮、自定义亮度、翻页轻触感与书签中触感、漫画/小说加载失败重试与返回恢复、PDF 单页渲染失败局部重试
-- [x] **M6 Source 插件化（骨架）** · 2026-05-29 · 统一 `BookSource` 接口 + `SourceKind` + `SourceRegistry` 注册中心、「发现」Tab（源切换/搜索/详情导入/立即阅读）、MockNovel/MockManga 源、`SourceImporter` 复用导入流水线落地；纯内存无网络、不改 schema
+- [x] **M6 Source 插件化（骨架）** · 2026-05-29 · 统一 `BookSource` 接口 + `SourceKind` + `SourceRegistry` 注册中心、「发现」Tab（源切换/搜索/详情导入/立即阅读）、`SourceImporter` 复用导入流水线落地；MockNovel/MockManga 仅用于早期验证，M7++ 已移除
 - [x] **M7 真实站点接入（首个远程源）** · 2026-06-04 · Ktor 3.4.2 网络层（HttpClientFactory + NetworkModule）、`PagedBookSource`/`SourcePage` 分页能力、`CoverRef`(Bundled/Remote) 封面抽象 + 远程封面 Coil 渲染、Gutendex 古登堡公有领域小说源（搜索/分页/下载 .txt + 下载前校验重定向/HTML/状态码 + 去 Gutenberg 协议头尾）、发现页搜索防抖 + 下拉加载更多；复用 M6 错误态/重试与导入流水线
-- [x] **（后续）M7+ 更多源** · 2026-06-15 · 可配置 OPDS 漫画源（Komga/Kavita 合规路径）、设置页 Feed URL、OPDS entry/cover/acquisition/next 解析、Room v2 来源字段、发现页导入前查重、已存在时直接跳本地书
+- [x] **（后续）M7+ 更多源** · 2026-06-22 · 可配置 OPDS 漫画源（Komga/Kavita 合规路径）、设置页 Feed URL、OPDS entry/cover/acquisition/next 解析、Room v2 来源字段、发现页导入前查重、已存在时直接跳本地书；Gutendex Range 分片下载兼容服务器忽略 Range 返回 200 OK 整包正文，长度校验通过后安全回退；中文轻小说接入 SF 轻小说公开免费章节源，全量公开章节按章节文件落地，小说阅读器按当前章节分页/进度/书签，补齐章节目录弹层与首尾边界翻页，青文正版外链源与 `Re:0` 原作官网继续作为正版兜底
+- [x] **M7++ 漫画章节模式（阅读器侧）** · 2026-06-23 · 漫画阅读器复用 `chapters` 表表达目录，支持章节目录、上一章/下一章、横翻/双页首尾边界跨章；修复边界页监听闭包过期与初始回放污染页码的问题；`SourceContent.ChapteredImagePages` + `ImportOrchestrator.importImageChapters()` 已准备好远程漫画源的章节化落地
+- [x] **M7++ CopyManga 漫画发现入口** · 2026-06-23 · 参考本地 `/Users/asukaki/code/Daily/copymanga-copy20`（APK 经 `jadx` 反编译）接入 `/api/v3/recs` 与 `/api/v3/search/comic` 元数据；详情/章节/图片接口在未授权环境返回 `code=210` 官方 App 限制提示，因此 `CopyMangaSource.supportsImport=false`，只提供正版页面跳转，不抓取受限制图片
+- [x] **M7++ 中文在线漫画导入源** · 2026-06-24 · 参考本地 `/Users/asukaki/code/Daily/copymanga-copy20` 的 `tachiyomi-zh.manwayuplus` 规则，接入漫蛙2 `/api/cate`、`/api/search`、`/api/comic/{id}/chapters`、`/api/comic/image/{chapterId}`；发现页在线目录/搜索可持续更新，导入时输出 `RemoteMangaSnapshot`，书架只保存作品与章节快照；阅读器打开某章时才请求该章图片列表，具体图片字节在页面渲染时按页加载
+- [ ] **M7++ 已导入在线漫画差量追更** · 待办 · 基于 `books.sourceId/sourceBookId` 和章节 ID，给书架内已导入漫画补“检查更新/拉取新增章节”，不再要求用户重复导入整本书
 - [ ] **（远期）M8 视频/动漫播放** · `expect VideoEngine`
 
 ## 7. 设计语言
@@ -256,6 +261,15 @@ flowchart LR
 | 2026-05-28 | M4 小说偏好继续用 FileVault JSON 持久化 | 字号、行距、主题属于轻量 UI 偏好，不需要 Room schema 迁移；与 M3 漫画偏好策略保持一致 |
 | 2026-05-28 | M4 TXT 解码抽象为 `decodeNovelText` expect/actual | commonMain 没有跨平台 Charset；Android 用 JVM Charset，iOS 用 NSString，覆盖 UTF BOM 与 GB18030/GBK 中文 TXT |
 | 2026-05-28 | M5 历史与书签复用 Room v1 既有表 | `bookmarks` 与 `reading_history` 已在 M1 schema 中存在，本次只补 DAO 查询、Repository 聚合与 UI，不做 schema migration |
+| 2026-06-22 | 小说跨章翻页改为边界占位页 | `HorizontalPager` 到首尾时不稳定暴露 over-scroll 剩余拖动量；插入上一章/下一章虚拟页后，跨章切换变成普通 pager settle 事件，手势路径更确定 |
+| 2026-06-22 | 漫画章节模式先复用 `ChapterEntity` | 小说章节、远程漫画章节本质都是「目录项 + 有序资源集合」；先复用既有 `chapters` 表避免新增 schema，后续如需章节封面/更新时间再扩展字段 |
+| 2026-06-23 | 移除 Demo/Mock 示例源 | 真实站点、OPDS 和用户配置源已经成为发现页主路径，继续保留 Mock 源会干扰后续源排序和真实能力判断；示例图片资源与 `data/source/mock` 一并移除 |
+| 2026-06-23 | 远程漫画源新增 `ChapteredImagePages` payload | CopyManga/Tachiyomi 类源的基本形态是作品详情、章节列表、章节图片页；导入层把每章写入独立目录并登记 `chapters` 表，漫画阅读器按章节加载，避免把多章节漫画压成一个无目录图片夹 |
+| 2026-06-23 | 章节边界翻页监听必须区分边界页与普通初始回放 | `snapshotFlow { pagerState.settledPage }` 去掉 `drop(1)` 后才能在已经停到边界页时触发跨章，但普通内容页的初始回放会把程序化跳页回写成旧页；因此边界页立即处理，普通初始回放跳过，并把 `hasNextBoundaryPage/pagerPageCount` 等状态纳入 `LaunchedEffect` key |
+| 2026-06-23 | CopyManga 先做正版入口，不抓取正文图片 | 本地 `copymanga-copy20` 反编译确认接口路径，但详情/章节/图片接口在未授权环境返回 `code=210` 官方 App 限制提示；第一性原理上“能列出元数据”不等于“可以复制受限制图片进本地书架”，所以仅接入推荐/搜索元数据与正版页面跳转 |
+| 2026-06-23 | 中文在线漫画源先接漫蛙2 | OPDS/自建库路径稳定但需要用户先建库，不符合“在线持续更新”的目标；本地 `copymanga-copy20` 中 `vomic漫+` 需要登录，`CopyManga` 详情/章节受官方限制，`漫蛙2+` 明确免登录且 API 为 JSON，因此优先落地 `ManwaYuSource` |
+| 2026-06-24 | 远程漫画导入改为书架快照，不下载章节图片 | 第一性原理上，“导入到书架”是建立本地索引，不应该复制远程漫画的全量图片资源；漫蛙2改为 `RemoteMangaSnapshot`，导入阶段只请求作品详情与章节目录并写入 `BookEntity/ChapterEntity`。`ChapterEntity.filePath` 对远程漫画表示源站章节 id，阅读器打开某章时通过 `RemoteMangaSource.loadRemoteMangaPages()` 请求该章图片列表，具体图片字节继续延迟到页面渲染时加载 |
+| 2026-06-24 | 远程漫画快照导入仍保留进度与打点 | 远程快照导入的耗时只应来自作品详情、章节目录和本地元数据写入；`ImportProgress` 用于暴露这些轻量阶段，若之后又出现长时间 loading，可以直接判断是否误回到了“导入时下载图片”的错误路径 |
 | 2026-05-28 | M5 阅读历史按 30 分钟合并为一次会话 | 历史的核心语义是“连续阅读行为”而不是每次翻页；合并窗口可减少噪音，同时保留 startPage/endPage |
 | 2026-05-28 | M5 书架进度使用进入书架时的 progress 快照 | 避免阅读器内每次进度 upsert 都通过全量 `progress` Flow 触发书架列表重算；书架重新进入时读取最新进度即可 |
 | 2026-05-28 | M5 阅读器退出前 flush 未落库进度 | 翻页保存有 500ms debounce，返回或页面销毁前需要立即落库，避免快速退出丢失历史和进度 |
@@ -269,7 +283,7 @@ flowchart LR
 | 2026-05-29 | Mock 漫画图片用 ImageMagick 生成的内置 `composeResources` PNG | commonMain `Res.readBytes` 运行时读取打包资源可靠，避免手写 PNG 编码器的出错风险；小说示例正文内置为字符串。导入后阅读器按 page_* 列举即可读 |
 | 2026-05-29 | 发现页补全错误态、导入反馈收敛为一次性事件 | M6 review 发现 `DiscoveryViewModel` 只有 loading/empty 两态、缺错误重试（M7 联网即无限转圈），且 `message`/`justImported` 分离管理会让「立即阅读」跳到与提示不一致的书、相同文案反馈丢失；补 try-catch + `errorMessage` + `retry()`（复用 `ReaderRecoveryState`），并合并为带 `seq` 的 `ImportFeedback` + 单一 `consumeFeedback()` |
 | 2026-06-03 | M6 结构债清理（为 M7 联网铺路） | review 标记的可扩展性/复用项：①`SourceBook`/`SourceKind` 移到 `domain/model`，修正 feature→domain→data 依赖方向（`BookSource` 接口与 `SourceContent` 留在 data）；②`SourceContent` 由按阅读类别（Novel/Manga）改为按 payload 形态（`SingleFile`/`ImagePages`），与 `SourceBook.kind` 解耦，未来 EPUB/PDF 无需新增分支；③三个偏好仓库抽 `JsonPreferencesRepository<T>` 泛型基类，收敛 json/mutex/ensureLoaded/update 模板；④书架/发现页封面卡抽 `designsystem/CoverCard` 骨架，统一圆角/比例/标题排版，消除重复 |
-| 2026-06-03 | M6 发现页可见内容优化：渲染真实封面 + 丰富目录 | `coverResource` 此前是死字段（建模并打包 PNG 却只显示占位图标）；新增 `SourceCover` 用 `Res.readBytes` + `decodeToImageBitmap` 渲染漫画真实封面，小说无封面则按标题哈希生成"首字 + 渐变底" monogram 封面，网格整齐有质感；详情弹层加封面预览。`MockNovelSource` 改 `SampleAssets.sampleNovels` 数据驱动并补到 4 本，`fetchContent` 未知 id 显式报错（修掉 review 标记的 `when(id)` 静默兜底）。封面解码走纯 Compose，不依赖 Coil 对 compose-resource URI 的支持 |
+| 2026-06-03 | M6 发现页可见内容优化：渲染真实封面 + 丰富目录 | `coverResource` 此前是死字段（建模并打包 PNG 却只显示占位图标）；新增 `SourceCover` 用 `Res.readBytes` + `decodeToImageBitmap` 渲染打包封面，小说无封面则按标题哈希生成"首字 + 渐变底" monogram 封面，网格整齐有质感；详情弹层加封面预览。早期离线验证源改为数据驱动并补齐错误处理；封面解码走纯 Compose，不依赖 Coil 对 compose-resource URI 的支持 |
 | 2026-06-04 | M7 首个真实远程源选 Gutendex（Project Gutenberg）而非 MangaDex/ppcat | 拒绝逆向 ppcat 加密 store（闭源 App 逆向 + 盗版源站）；MangaDex 内容为未授权汉化、属同性质灰区；Gutendex 公有领域零版权风险、无 auth、纯 .txt 直喂现有小说管线，让 M7 聚焦网络层本身。漫画的合规路径是 OPDS→自建 Komga，列为后续 |
 | 2026-06-04 | M7 网络层 source-agnostic：Ktor 引擎走平台依赖、不加 expect | `HttpClient { }` 从 classpath 自动发现引擎（Android OkHttp / iOS Darwin），`buildHttpClient()` 全在 commonMain；锁 Ktor 3.4.2（成熟稳定、规避 iOS klib ABI 风险）。封面引用抽象为 `CoverRef`(Bundled/Remote) 以统一打包资源与远程 URL；分页用可选 `PagedBookSource` 能力接口（Mock 不实现即单页，Gutendex 实现即下拉加载）；搜索 350ms 防抖避免每键一请求；Gutendex 下载链接 http→https 重写规避 Android 明文策略/iOS ATS；导入按 id 重取 formats（避免 SourceBook 携带源特定下载字段） |
 | 2026-06-15 | M7+ 来源字段进入 `books` 表而非单独映射表 | 去重与来源回链是“本地书”自身属性；放在 `books` 上能用 `(sourceId, sourceBookId)` 唯一索引直接防重复，同时本地导入保持 null，不影响既有数据 |
@@ -277,6 +291,11 @@ flowchart LR
 | 2026-06-15 | M7+ OPDS 作为可配置自建源接入 | 漫画真实源走 Komga/Kavita 等自建 OPDS，不内置灰色站点；设置页保存 Feed URL，`OpdsSource` 解析 Atom/OPDS 基础子集（entry/link/cover/acquisition/next） |
 | 2026-06-15 | M7+ 收尾：阅读器滑块与远程源导入先做有效性约束 | 阅读页蒙层高度来自默认 Slider 与设备控制纵向堆叠，改用 `CompactReaderSlider` 并压缩漫画/小说底栏层级；Gutendex 单本详情 URL 必须带尾斜杠，正文下载需把 302 的 `http://.../cache/...` Location 升级为 https，并保留 Gutenberg cache 直达 URL 兜底；iOS URLSession 对 Gutenberg 大文本整包 GET 会 `NSURLErrorDomain -1005`，改为 HEAD 后 64KB Range 分片下载；漫画翻页是高频动作，取消轻触感，只保留书签等明确操作反馈；OPDS 是自建源，只提供 Komga/Kavita 的可填写 URL 模板，不内置公共盗版源 |
 | 2026-06-15 | 小说阅读器不再启动时全量分页 | 文件读取/解码仍沿用现有 `FileVault.read` + `decodeNovelText` 全文 String 路径，但 UI 分页不再对整本书一次性排版；`NovelPaginationCache` 只补齐当前页和后续 20 页，页数先基于已分页字符数估算，读到末尾后再收敛为准确值；小说翻页同样属于高频阅读动作，取消轻触感 |
+| 2026-06-18 | Gutendex Range 下载只在首片 200 OK 且长度匹配时回退整包正文 | HTTP Range 的第一性原理是“客户端请求局部，服务器可以选择不支持并返回完整表示”；因此 `206 Partial Content` 仍是正常快路径，但首个 Range 请求收到 `200 OK` 且正文长度等于 HEAD 的 `Content-Length` 时可安全导入。若中途分片返回 200 或长度不匹配，继续失败并给出可重试/换书的友好提示，避免错位拼接或截断正文 |
+| 2026-06-18 | 中文轻小说源先做正版外链，不抓取受版权保护正文 | `Re:0` 中文版正文属于出版社/电子书平台授权内容，第一性原理上“能搜索到页面”不等于“可复制正文进本地书架”。因此 `ChingWinSource` 只解析青文公开书目、封面和价格，发现页按钮改为“打开正版页面”；导入能力由 `BookSource.supportsImport` 显式声明。搜索失败且 query 命中 `Re:0` 别名时，兜底给原作官网书籍页，供确认日文卷次与官方信息 |
+| 2026-06-18 | 中文轻小说导入先选 SF 轻小说公开免费章节，跳过 VIP/锁章 | 参考 `Light-Novel-Yuedu-Source` 的 `SF轻小说(m)` 搜索、目录和正文规则，用公开章节验证搜索→下载→导入→书架阅读闭环。导入时只接受目录中未锁的公开章节，避免绕过付费内容；若没有公开章节或正文为空，给出可换书/稍后重试的友好提示。青文与原作官网仍作为正版信息兜底 |
+| 2026-06-18 | 远程小说源新增 `ChapteredNovel`，本地 TXT 保留为单文件导入 | 站点/订阅源天然有目录和章节，第一性原理上应该保留章节边界；继续合并成单 TXT 会导致分页、进度条和书签都只能按整本计算。`SourceContent.ChapteredNovel` 会把每章写入独立文件并登记 `chapters` 表，阅读器按当前章节加载、分页和保存 `chapterId + page`。本地 TXT 仍保留给用户已有单文件，不强制迁移 |
+| 2026-06-18 | SF 轻小说从章节上限改为全量公开章节导入 | 移除前 5 章卡控，按目录顺序下载所有未锁公开章节；VIP/锁章继续跳过，单章下载失败转为中文错误提示。早期已导入的 SF 单 TXT 旧书若没有章节记录，重新导入时会自动替换为章节化版本，避免来源唯一索引挡住升级 |
 
 ## 9. 维护约定
 

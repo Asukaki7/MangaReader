@@ -76,9 +76,8 @@ class LibraryViewModel(
     fun isNovelType(book: Book): Boolean =
         book.type == BookType.TXT || book.type == BookType.EPUB
 
-    // 获取封面的绝对路径
-    fun coverAbsolutePath(book: Book): String? =
-        book.coverPath?.let { fileVault.absolutePath(it) }
+    suspend fun loadCoverBytes(relativePath: String): ByteArray? =
+        fileVault.read(relativePath)
 }
 
 /** 从文件名列表中提取共同前缀作为书名 */

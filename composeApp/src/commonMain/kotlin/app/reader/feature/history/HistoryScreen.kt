@@ -129,6 +129,7 @@ private fun BookType.label(): String = when (this) {
     BookType.PDF -> "PDF"
     BookType.CBZ -> "CBZ"
     BookType.IMAGE_FOLDER -> "图片"
+    BookType.REMOTE_MANGA -> "在线漫画"
     BookType.TXT -> "TXT"
     BookType.EPUB -> "EPUB"
 }

@@ -38,8 +38,14 @@ class BookRepository(
 
     suspend fun updateBook(book: BookEntity) = bookDao.update(book)
 
+    suspend fun updateBookCoverPath(id: String, coverPath: String) =
+        bookDao.updateCoverPath(id, coverPath)
+
     fun observeChapters(bookId: String): Flow<List<ChapterEntity>> =
         chapterDao.observeByBook(bookId)
+
+    suspend fun getChapters(bookId: String): List<ChapterEntity> =
+        chapterDao.getByBook(bookId)
 
     suspend fun insertChapters(chapters: List<ChapterEntity>) =
         chapterDao.upsertAll(chapters)

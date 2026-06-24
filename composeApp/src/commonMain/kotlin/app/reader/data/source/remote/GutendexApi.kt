@@ -14,6 +14,8 @@ import kotlinx.serialization.Serializable
 private const val GUTENDEX_BOOKS = "https://gutendex.com/books/"
 private const val MAX_TEXT_DOWNLOAD_REDIRECTS = 5
 private const val GUTENBERG_RANGE_CHUNK_BYTES = 64 * 1024
+private const val HTTP_OK = 200
+private const val HTTP_PARTIAL_CONTENT = 206
 
 @Serializable
 data class GutendexPage(
@@ -114,8 +116,17 @@ class GutendexApi(
                 header(HttpHeaders.Range, "bytes=$offset-$end")
                 header(HttpHeaders.AcceptEncoding, "identity")
             }
-            if (response.status.value != 206) {
-                error("古登堡分片下载失败：HTTP ${response.status.value}")
+            val status = response.status.value
+            if (status == HTTP_OK && offset == 0) {
+                val bytes = response.bodyAsBytes()
+                // 有些 Gutenberg 镜像会忽略 Range，首个请求直接返回整包正文；长度对齐时安全接纳。
+                if (bytes.size == result.size) {
+                    return bytes
+                }
+                error("古登堡下载失败：服务器没有返回完整正文，请稍后重试或换一本书")
+            }
+            if (status != HTTP_PARTIAL_CONTENT) {
+                error("古登堡下载失败：服务器分片响应异常（HTTP $status），请稍后重试或换一本书")
             }
 
             val chunk = response.bodyAsBytes()
