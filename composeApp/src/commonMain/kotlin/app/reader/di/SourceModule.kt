@@ -23,7 +23,7 @@ val sourceModule = module {
     single { GutendexSource(get()) }
     single { SfacgSource(get()) }
     single { ChingWinSource(get()) }
-    single { CopyMangaSource(get()) }
+    single { CopyMangaSource(get(), get()) }
     single { ManwaYuSource(get()) }
     single { OpdsSource(get(), get()) }
     single {

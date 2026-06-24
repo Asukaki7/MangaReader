@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -20,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -30,7 +32,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.reader.core.CopyMangaAuthResult
 import app.reader.core.currentPlatform
+import app.reader.core.rememberCopyMangaAuthLauncher
 import app.reader.domain.model.MangaReadingMode
 import app.reader.domain.model.NovelReaderTheme
 import app.reader.domain.model.label
@@ -41,6 +45,13 @@ import kotlin.math.roundToInt
 fun SettingsScreen(viewModel: SettingsViewModel) {
     val state by viewModel.state.collectAsState()
     val platform = remember { currentPlatform() }
+    val launchCopyMangaAuth = rememberCopyMangaAuthLauncher { result ->
+        when (result) {
+            is CopyMangaAuthResult.Success -> viewModel.saveCopyMangaToken(result.token)
+            is CopyMangaAuthResult.Failure -> viewModel.setCopyMangaAuthMessage(result.message)
+            CopyMangaAuthResult.Cancelled -> viewModel.setCopyMangaAuthMessage("已取消拷贝漫画登录")
+        }
+    }
     Scaffold(
         topBar = { TopAppBar(title = { Text("设置") }) },
     ) { padding ->
@@ -122,6 +133,41 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                        Text("拷贝漫画授权")
+                        Text(
+                            text = if (state.copyMangaPreferences.isAuthorized) {
+                                "已授权，可导入拷贝漫画章节快照并在阅读时在线加载图片。"
+                            } else {
+                                "未授权时可浏览和搜索；导入或阅读拷贝漫画内容需要先登录。"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (state.copyMangaPreferences.isAuthorized) {
+                                OutlinedButton(onClick = launchCopyMangaAuth) {
+                                    Text("重新登录")
+                                }
+                                OutlinedButton(onClick = viewModel::clearCopyMangaAuthorization) {
+                                    Text("清除授权")
+                                }
+                            } else {
+                                Button(onClick = launchCopyMangaAuth) {
+                                    Text("登录拷贝漫画")
+                                }
+                            }
+                        }
+                        state.copyMangaAuthMessage?.let { message ->
+                            Text(
+                                text = message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                 },
             )

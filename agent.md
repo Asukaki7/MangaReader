@@ -3,7 +3,7 @@
 > 本文件是项目的「架构北极星」。当上下文打满或新成员（含 AI Agent）介入时，先读这里。
 > 任何 PR 涉及【新增模块 / 新增 expect / 改变路由 / 改变表结构 / 引入新依赖】必须同步更新对应小节。
 
-最近更新：M7++——漫蛙2改为书架快照导入，阅读器按章节懒加载图片
+最近更新：M7++——CopyManga 应用内授权与内容懒加载
 
 ---
 
@@ -59,6 +59,7 @@ composeApp/src/
 │  │   ├─ PdfRenderer.kt          # expect PDF 渲染
 │  │   ├─ NovelTextDecoder.kt     # expect TXT 编码探测与解码
 │  │   ├─ ReaderDeviceController.kt # expect 阅读器常亮/亮度/Haptics
+│  │   ├─ CopyMangaAuth.kt        # expect CopyManga 官方 WebView 授权入口
 │  │   └─ network/HttpClientFactory.kt # buildHttpClient（Ktor，M7，引擎自动发现）
 │  ├─ designsystem/               # 主题、色板、字体、组件库
 │  │   ├─ Theme.kt
@@ -139,11 +140,11 @@ composeApp/src/
 │             └─ NovelReaderViewModel.kt # TXT 加载 / 进度持久化 / 排版偏好
 ├─ androidMain/kotlin/app/reader/
 │  ├─ MainActivity.kt
-│  └─ core/                       # Platform, DocumentPicker, FileVault, PdfRenderer actual
+│  └─ core/                       # Platform, DocumentPicker, FileVault, PdfRenderer, CopyMangaAuth actual
 │  └─ data/                       # DatabaseBuilder, BitmapEncoder, CbzImporter, ImportOrchestrator actual
 └─ iosMain/kotlin/app/reader/
    ├─ MainViewController.kt
-   └─ core/                       # Platform, DocumentPicker, FileVault, PdfRenderer actual
+   └─ core/                       # Platform, DocumentPicker, FileVault, PdfRenderer, CopyMangaAuth actual
    └─ data/                       # DatabaseBuilder, BitmapEncoder, CbzImporter, ImportOrchestrator actual
 ```
 
@@ -177,6 +178,7 @@ flowchart LR
 | `BitmapEncoder` | `data/importer/BitmapEncoder.kt` | CoreGraphics | Android Bitmap |
 | `decodeNovelText` | `core/NovelTextDecoder.kt` | `NSString` UTF/GB18030 解码 | JVM Charset UTF/GB18030 解码 |
 | `ReaderDeviceController` | `core/ReaderDeviceController.kt` | `UIScreen` / `UIApplication` / `UIImpactFeedbackGenerator` | Window flags/attributes + View haptics |
+| `rememberCopyMangaAuthLauncher` | `core/CopyMangaAuth.kt` | `WKWebView` + Compose Dialog 读取同源 `localStorage["user"].token` | Android `WebView` + Compose Dialog 读取同源 `localStorage["user"].token` |
 | `currentTimeMillis()` | `data/importer/ImportOrchestrator.kt` | `NSDate` | `System.currentTimeMillis()` |
 
 计划新增（M2+）：
@@ -219,6 +221,7 @@ flowchart LR
 - [x] **（后续）M7+ 更多源** · 2026-06-22 · 可配置 OPDS 漫画源（Komga/Kavita 合规路径）、设置页 Feed URL、OPDS entry/cover/acquisition/next 解析、Room v2 来源字段、发现页导入前查重、已存在时直接跳本地书；Gutendex Range 分片下载兼容服务器忽略 Range 返回 200 OK 整包正文，长度校验通过后安全回退；中文轻小说接入 SF 轻小说公开免费章节源，全量公开章节按章节文件落地，小说阅读器按当前章节分页/进度/书签，补齐章节目录弹层与首尾边界翻页，青文正版外链源与 `Re:0` 原作官网继续作为正版兜底
 - [x] **M7++ 漫画章节模式（阅读器侧）** · 2026-06-23 · 漫画阅读器复用 `chapters` 表表达目录，支持章节目录、上一章/下一章、横翻/双页首尾边界跨章；修复边界页监听闭包过期与初始回放污染页码的问题；`SourceContent.ChapteredImagePages` + `ImportOrchestrator.importImageChapters()` 已准备好远程漫画源的章节化落地
 - [x] **M7++ CopyManga 漫画发现入口** · 2026-06-23 · 参考本地 `/Users/asukaki/code/Daily/copymanga-copy20`（APK 经 `jadx` 反编译）接入 `/api/v3/recs` 与 `/api/v3/search/comic` 元数据；详情/章节/图片接口在未授权环境返回 `code=210` 官方 App 限制提示，因此 `CopyMangaSource.supportsImport=false`，只提供正版页面跳转，不抓取受限制图片
+- [x] **M7++ CopyManga 应用内授权与内容接入** · 2026-06-24 · 设置页提供官方页面 WebView 登录入口，读取同源 `localStorage["user"]` 中的 token 并保存为 FileVault JSON 偏好；有授权时 CopyManga 导入作品/章节快照，阅读器按章节懒加载图片页；无授权或接口返回 `code=210` / `show_app=true` 时给出中文提示，不暴露 token、不整本下载图片
 - [x] **M7++ 中文在线漫画导入源** · 2026-06-24 · 参考本地 `/Users/asukaki/code/Daily/copymanga-copy20` 的 `tachiyomi-zh.manwayuplus` 规则，接入漫蛙2 `/api/cate`、`/api/search`、`/api/comic/{id}/chapters`、`/api/comic/image/{chapterId}`；发现页在线目录/搜索可持续更新，导入时输出 `RemoteMangaSnapshot`，书架只保存作品与章节快照；阅读器打开某章时才请求该章图片列表，具体图片字节在页面渲染时按页加载
 - [ ] **M7++ 已导入在线漫画差量追更** · 待办 · 基于 `books.sourceId/sourceBookId` 和章节 ID，给书架内已导入漫画补“检查更新/拉取新增章节”，不再要求用户重复导入整本书
 - [ ] **（远期）M8 视频/动漫播放** · `expect VideoEngine`
@@ -267,6 +270,7 @@ flowchart LR
 | 2026-06-23 | 远程漫画源新增 `ChapteredImagePages` payload | CopyManga/Tachiyomi 类源的基本形态是作品详情、章节列表、章节图片页；导入层把每章写入独立目录并登记 `chapters` 表，漫画阅读器按章节加载，避免把多章节漫画压成一个无目录图片夹 |
 | 2026-06-23 | 章节边界翻页监听必须区分边界页与普通初始回放 | `snapshotFlow { pagerState.settledPage }` 去掉 `drop(1)` 后才能在已经停到边界页时触发跨章，但普通内容页的初始回放会把程序化跳页回写成旧页；因此边界页立即处理，普通初始回放跳过，并把 `hasNextBoundaryPage/pagerPageCount` 等状态纳入 `LaunchedEffect` key |
 | 2026-06-23 | CopyManga 先做正版入口，不抓取正文图片 | 本地 `copymanga-copy20` 反编译确认接口路径，但详情/章节/图片接口在未授权环境返回 `code=210` 官方 App 限制提示；第一性原理上“能列出元数据”不等于“可以复制受限制图片进本地书架”，所以仅接入推荐/搜索元数据与正版页面跳转 |
+| 2026-06-24 | CopyManga 通过官方登录态授权后接入内容 | 本地参考扩展通过 WebView 登录官方页面并读取同源 `localStorage["user"]` 内的 token；用户不需要手动找 token，也不绕过官方限制。token 仅保存到 FileVault JSON 偏好，不显示在 UI/错误/日志；授权后只导入 `RemoteMangaSnapshot` 章节快照，图片列表按章读取、图片字节按页懒加载；无授权、`code=210` 或 `show_app=true` 统一给出重新登录提示 |
 | 2026-06-23 | 中文在线漫画源先接漫蛙2 | OPDS/自建库路径稳定但需要用户先建库，不符合“在线持续更新”的目标；本地 `copymanga-copy20` 中 `vomic漫+` 需要登录，`CopyManga` 详情/章节受官方限制，`漫蛙2+` 明确免登录且 API 为 JSON，因此优先落地 `ManwaYuSource` |
 | 2026-06-24 | 远程漫画导入改为书架快照，不下载章节图片 | 第一性原理上，“导入到书架”是建立本地索引，不应该复制远程漫画的全量图片资源；漫蛙2改为 `RemoteMangaSnapshot`，导入阶段只请求作品详情与章节目录并写入 `BookEntity/ChapterEntity`。`ChapterEntity.filePath` 对远程漫画表示源站章节 id，阅读器打开某章时通过 `RemoteMangaSource.loadRemoteMangaPages()` 请求该章图片列表，具体图片字节继续延迟到页面渲染时加载 |
 | 2026-06-24 | 远程漫画快照导入仍保留进度与打点 | 远程快照导入的耗时只应来自作品详情、章节目录和本地元数据写入；`ImportProgress` 用于暴露这些轻量阶段，若之后又出现长时间 loading，可以直接判断是否误回到了“导入时下载图片”的错误路径 |

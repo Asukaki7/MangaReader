@@ -2,6 +2,9 @@ package app.reader.feature.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.reader.data.importer.currentTimeMillis
+import app.reader.data.repository.CopyMangaPreferences
+import app.reader.data.repository.CopyMangaPreferencesRepository
 import app.reader.data.repository.MangaReaderPreferencesRepository
 import app.reader.data.repository.NovelReaderPreferences
 import app.reader.data.repository.NovelReaderPreferencesRepository
@@ -19,12 +22,15 @@ data class SettingsUiState(
     val defaultMangaMode: MangaReadingMode = MangaReadingMode.HORIZONTAL,
     val novelPreferences: NovelReaderPreferences = NovelReaderPreferences(),
     val opdsPreferences: OpdsPreferences = OpdsPreferences(),
+    val copyMangaPreferences: CopyMangaPreferences = CopyMangaPreferences(),
+    val copyMangaAuthMessage: String? = null,
 )
 
 class SettingsViewModel(
     private val mangaPreferencesRepository: MangaReaderPreferencesRepository,
     private val novelPreferencesRepository: NovelReaderPreferencesRepository,
     private val opdsPreferencesRepository: OpdsPreferencesRepository,
+    private val copyMangaPreferencesRepository: CopyMangaPreferencesRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SettingsUiState())
@@ -44,6 +50,11 @@ class SettingsViewModel(
         viewModelScope.launch {
             opdsPreferencesRepository.observePreferences().collect { preferences ->
                 _state.update { it.copy(opdsPreferences = preferences) }
+            }
+        }
+        viewModelScope.launch {
+            copyMangaPreferencesRepository.observePreferences().collect { preferences ->
+                _state.update { it.copy(copyMangaPreferences = preferences) }
             }
         }
     }
@@ -88,5 +99,35 @@ class SettingsViewModel(
         viewModelScope.launch {
             opdsPreferencesRepository.setFeedUrl(url)
         }
+    }
+
+    fun saveCopyMangaToken(token: String) {
+        val safeToken = token.trim()
+        if (safeToken.isBlank()) {
+            setCopyMangaAuthMessage("未检测到拷贝漫画登录态，请先完成登录")
+            return
+        }
+        viewModelScope.launch {
+            copyMangaPreferencesRepository.saveToken(
+                token = safeToken,
+                authorizedAt = currentTimeMillis(),
+            )
+            _state.update { it.copy(copyMangaAuthMessage = "拷贝漫画授权已保存") }
+        }
+    }
+
+    fun clearCopyMangaAuthorization() {
+        viewModelScope.launch {
+            copyMangaPreferencesRepository.clearToken()
+            _state.update { it.copy(copyMangaAuthMessage = "已清除拷贝漫画授权") }
+        }
+    }
+
+    fun setCopyMangaAuthMessage(message: String) {
+        _state.update { it.copy(copyMangaAuthMessage = message) }
+    }
+
+    fun clearCopyMangaAuthMessage() {
+        _state.update { it.copy(copyMangaAuthMessage = null) }
     }
 }

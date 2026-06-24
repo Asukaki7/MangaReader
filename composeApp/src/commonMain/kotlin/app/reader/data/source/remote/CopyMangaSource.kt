@@ -1,6 +1,9 @@
 package app.reader.data.source.remote
 
+import app.reader.data.repository.CopyMangaTokenProvider
 import app.reader.data.source.PagedBookSource
+import app.reader.data.source.RemoteMangaPage
+import app.reader.data.source.RemoteMangaSource
 import app.reader.data.source.SourceContent
 import app.reader.data.source.SourcePage
 import app.reader.domain.model.CoverRef
@@ -9,6 +12,7 @@ import app.reader.domain.model.SourceKind
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.encodeURLQueryComponent
@@ -18,26 +22,27 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 
 private const val COPY_MANGA_API_ORIGIN = "https://api.copy3000.com"
-private const val COPY_MANGA_WEB_ORIGIN = "https://www.copy3000.com"
+private const val COPY_MANGA_WEB_ORIGIN = "https://www.copy20.com"
 private const val COPY_MANGA_PAGE_SIZE = 21
+private const val COPY_MANGA_CHAPTER_PAGE_SIZE = 500
 private const val COPY_MANGA_RECOMMEND_POS = "3200102"
 private const val COPY_MANGA_USER_AGENT =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/114.0"
 
 /**
- * CopyManga 发现入口。
+ * CopyManga 内容源。
  *
- * 本地参考 `/Users/asukaki/code/Daily/copymanga-copy20` 的 Tachiyomi 扩展可确认：
- * 推荐/搜索元数据来自 `/api/v3/recs`、`/api/v3/search/comic`，正文图片接口会在未授权环境
- * 返回 `code=210` 的官方 App 限制提示。因此这里仅做漫画发现和正版页面跳转，不抓取正文图片。
+ * 目录和搜索不要求授权；导入/阅读前必须使用设置页的官方 WebView 登录态授权。
+ * 导入阶段只保存作品与章节快照，图片列表在阅读器打开章节时读取，具体图片字节继续按页懒加载。
  */
 class CopyMangaSource(
     private val client: HttpClient,
-) : PagedBookSource {
+    private val tokenProvider: CopyMangaTokenProvider,
+) : PagedBookSource, RemoteMangaSource {
     override val id: String = "copymanga"
     override val name: String = "拷贝漫画"
     override val kind: SourceKind = SourceKind.MANGA
-    override val supportsImport: Boolean = false
+    override val supportsImport: Boolean = true
 
     override suspend fun catalog(): List<SourceBook> = loadPage("", null).books
 
@@ -53,7 +58,78 @@ class CopyMangaSource(
     }
 
     override suspend fun fetchContent(book: SourceBook): SourceContent {
-        error("《${book.title}》需要在拷贝漫画正版页面或官方 App 阅读；本应用不抓取受限制的漫画图片。")
+        val token = requireCopyMangaToken()
+        val detail = loadDetail(pathWord = book.id, token = token)
+        val selectedGroup = detail.selectReadableGroup()
+            ?: error("《${book.title}》没有可导入的章节分组")
+        val chapters = loadAllChapters(
+            pathWord = book.id,
+            groupPath = selectedGroup.pathWord,
+            token = token,
+        )
+        if (chapters.isEmpty()) {
+            error("《${book.title}》没有可导入的章节")
+        }
+
+        return SourceContent.RemoteMangaSnapshot(
+            title = detail.comic?.name?.trim()?.takeIf(String::isNotBlank) ?: book.title,
+            chapters = chapters.asReversed().map { chapter ->
+                SourceContent.RemoteMangaChapter(
+                    id = "${selectedGroup.pathWord}|${chapter.uuid}",
+                    title = chapter.name.trim().ifBlank { "未命名章节" },
+                    pageCountHint = chapter.size.coerceAtLeast(0),
+                )
+            },
+        )
+    }
+
+    override suspend fun loadRemoteMangaPages(
+        sourceBookId: String,
+        sourceChapterId: String,
+    ): List<RemoteMangaPage> {
+        val token = requireCopyMangaToken()
+        val chapterUuid = sourceChapterId.substringAfter('|').trim()
+        if (chapterUuid.isBlank()) {
+            error("拷贝漫画章节标识异常：$sourceChapterId")
+        }
+
+        val response = copyMangaJson.decodeFromString<CopyMangaApiResponse<CopyMangaPageListResult>>(
+            client.copyMangaGet(
+                "$COPY_MANGA_API_ORIGIN/api/v3/comic/$sourceBookId/chapter2/$chapterUuid",
+                token = token,
+            ).bodyAsText(),
+        )
+        val result = response.requireResults()
+        if (result.showApp) {
+            error(COPY_MANGA_AUTH_REQUIRED_MESSAGE)
+        }
+        val chapter = result.chapter ?: error("拷贝漫画章节没有返回图片列表")
+        val pages = chapter.contents.mapIndexedNotNull { index, content ->
+            val url = content.url.trim()
+            if (url.isBlank()) return@mapIndexedNotNull null
+            if (url.contains("tachiyomi", ignoreCase = true)) {
+                error("拷贝漫画返回了受限占位图片，请在设置页重新登录后再试。")
+            }
+            CopyMangaRemotePageDraft(
+                index = index,
+                order = chapter.words.getOrNull(index) ?: (index + 1),
+                url = url,
+            )
+        }.sortedWith(compareBy<CopyMangaRemotePageDraft> { it.order }.thenBy { it.index })
+
+        if (pages.isEmpty()) {
+            error("章节「$chapterUuid」没有返回图片")
+        }
+
+        return pages.mapIndexed { sortedIndex, page ->
+            RemoteMangaPage(
+                id = "$chapterUuid:${page.order}",
+                fileName = imageFileName(sortedIndex, page.url),
+                load = {
+                    client.copyMangaImageGet(page.url).bodyAsBytes()
+                },
+            )
+        }
     }
 
     private suspend fun loadRecommendPage(offset: Int): SourcePage {
@@ -82,6 +158,46 @@ class CopyMangaSource(
         )
     }
 
+    private suspend fun loadDetail(pathWord: String, token: String): CopyMangaDetailResult {
+        val response = copyMangaJson.decodeFromString<CopyMangaApiResponse<CopyMangaDetailResult>>(
+            client.copyMangaGet(
+                "$COPY_MANGA_API_ORIGIN/api/v3/comic2/$pathWord",
+                token = token,
+            ).bodyAsText(),
+        )
+        return response.requireResults()
+    }
+
+    private suspend fun loadAllChapters(
+        pathWord: String,
+        groupPath: String,
+        token: String,
+    ): List<CopyMangaChapterDto> {
+        val chapters = mutableListOf<CopyMangaChapterDto>()
+        var offset = 0
+        while (true) {
+            val response = copyMangaJson.decodeFromString<CopyMangaApiResponse<CopyMangaChapterListResult>>(
+                client.copyMangaGet(
+                    "$COPY_MANGA_API_ORIGIN/api/v3/comic/$pathWord/group/$groupPath/chapters" +
+                        "?limit=$COPY_MANGA_CHAPTER_PAGE_SIZE&offset=$offset",
+                    token = token,
+                ).bodyAsText(),
+            )
+            val results = response.requireResults()
+            chapters += results.list.filter { it.uuid.isNotBlank() }
+            offset = results.nextOffset() ?: break
+        }
+        return chapters
+    }
+
+    private suspend fun requireCopyMangaToken(): String {
+        val token = tokenProvider.currentToken().trim()
+        if (token.isBlank()) {
+            error("请先登录拷贝漫画：前往设置页完成授权后再导入或阅读。")
+        }
+        return token
+    }
+
     private fun CopyMangaComic.toSourceBook(): SourceBook? {
         val path = pathWord?.trim().orEmpty()
         val title = name.trim()
@@ -99,7 +215,7 @@ class CopyMangaSource(
             author = authorText,
             summary = listOfNotNull(
                 popular.takeIf { it > 0 }?.let { "热度：$it" },
-                "正版漫画页面；可跳转阅读，正文图片不导入本地。",
+                "正版漫画页面；授权后可导入章节快照，阅读时在线加载图片。",
             ).joinToString("；"),
             cover = cover.trim().takeIf(String::isNotBlank)?.let(CoverRef::Remote),
             kind = SourceKind.MANGA,
@@ -116,7 +232,7 @@ private data class CopyMangaApiResponse<T>(
 ) {
     fun requireResults(): T {
         if (code != 200) {
-            error(message.ifBlank { "拷贝漫画接口返回异常：$code" })
+            error(copyMangaApiErrorMessage(code, message))
         }
         return results ?: error("拷贝漫画接口没有返回结果")
     }
@@ -148,6 +264,71 @@ private data class CopyMangaSearchResult(
 }
 
 @Serializable
+private data class CopyMangaDetailResult(
+    val comic: CopyMangaComic? = null,
+    val groups: Map<String, CopyMangaGroupDto> = emptyMap(),
+) {
+    fun selectReadableGroup(): CopyMangaSelectedGroup? {
+        val entry = groups.entries.firstOrNull { it.key == "default" }
+            ?: groups.entries.firstOrNull()
+            ?: return null
+        val pathWord = entry.value.pathWord.trim().ifBlank { entry.key }
+        return pathWord.takeIf(String::isNotBlank)?.let {
+            CopyMangaSelectedGroup(
+                name = entry.value.name.trim().ifBlank { entry.key },
+                pathWord = it,
+            )
+        }
+    }
+}
+
+private data class CopyMangaSelectedGroup(
+    val name: String,
+    val pathWord: String,
+)
+
+@Serializable
+private data class CopyMangaGroupDto(
+    val name: String = "",
+    @SerialName("path_word") val pathWord: String = "",
+)
+
+@Serializable
+private data class CopyMangaChapterListResult(
+    val list: List<CopyMangaChapterDto> = emptyList(),
+    val total: Int = 0,
+    val limit: Int = COPY_MANGA_CHAPTER_PAGE_SIZE,
+    val offset: Int = 0,
+) {
+    fun nextOffset(): Int? = nextOffset(total, limit, offset)?.toIntOrNull()
+}
+
+@Serializable
+private data class CopyMangaChapterDto(
+    val uuid: String = "",
+    val name: String = "",
+    val size: Int = 0,
+)
+
+@Serializable
+private data class CopyMangaPageListResult(
+    val chapter: CopyMangaPageChapterDto? = null,
+    @SerialName("show_app") val showApp: Boolean = false,
+)
+
+@Serializable
+private data class CopyMangaPageChapterDto(
+    val uuid: String = "",
+    val contents: List<CopyMangaUrlDto> = emptyList(),
+    val words: List<Int> = emptyList(),
+)
+
+@Serializable
+private data class CopyMangaUrlDto(
+    val url: String = "",
+)
+
+@Serializable
 private data class CopyMangaComic(
     val name: String = "",
     @SerialName("path_word") val pathWord: String? = null,
@@ -162,19 +343,37 @@ private data class CopyMangaAuthor(
     val name: String = "",
 )
 
+private data class CopyMangaRemotePageDraft(
+    val index: Int,
+    val order: Int,
+    val url: String,
+)
+
 private val copyMangaJson = Json {
     ignoreUnknownKeys = true
     isLenient = true
 }
 
-private suspend fun HttpClient.copyMangaGet(url: String) = get(url) {
+private suspend fun HttpClient.copyMangaGet(url: String, token: String? = null) = get(url) {
     header(HttpHeaders.Accept, "application/json")
-    header(HttpHeaders.AcceptLanguage, "en-US,en;q=0.9,zh-TW;q=0.8,zh;q=0.7")
+    header(HttpHeaders.AcceptLanguage, "en-US,en;q=0.9,zh-CN;q=0.8,zh;q=0.7")
     header(HttpHeaders.UserAgent, COPY_MANGA_USER_AGENT)
-    header("Origin", "https://2025copy.com")
-    header("Version", "2025.11.21")
-    header("Region", "0")
-    header("Webp", "0")
+    header(HttpHeaders.Referrer, "$COPY_MANGA_WEB_ORIGIN/")
+    header("Origin", COPY_MANGA_WEB_ORIGIN)
+    header("version", "2025.11.21")
+    header("source", "copy20")
+    header("region", "0")
+    header("webp", "0")
+    header("umstring", "")
+    if (!token.isNullOrBlank()) {
+        header("authorization", "Token $token")
+    }
+}
+
+private suspend fun HttpClient.copyMangaImageGet(url: String) = get(url) {
+    header(HttpHeaders.Accept, "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
+    header(HttpHeaders.UserAgent, COPY_MANGA_USER_AGENT)
+    header(HttpHeaders.Referrer, "$COPY_MANGA_WEB_ORIGIN/")
 }
 
 private fun nextOffset(total: Int, limit: Int, offset: Int): String? {
@@ -182,3 +381,34 @@ private fun nextOffset(total: Int, limit: Int, offset: Int): String? {
     val next = offset + safeLimit
     return next.takeIf { it < total }?.toString()
 }
+
+private fun copyMangaApiErrorMessage(code: Int, message: String): String {
+    val text = message.ifBlank { "拷贝漫画接口返回异常：$code" }
+    return if (code == 210 || text.requiresCopyMangaAuthorization()) {
+        COPY_MANGA_AUTH_REQUIRED_MESSAGE
+    } else {
+        text
+    }
+}
+
+private fun String.requiresCopyMangaAuthorization(): Boolean =
+    contains("show_app", ignoreCase = true) ||
+        contains("官方", ignoreCase = true) ||
+        contains("App", ignoreCase = true) ||
+        contains("登录", ignoreCase = true) ||
+        contains("授權", ignoreCase = true) ||
+        contains("授权", ignoreCase = true)
+
+private fun imageFileName(index: Int, url: String): String {
+    val extension = url
+        .substringBefore('?')
+        .substringAfterLast('/')
+        .substringAfterLast('.', "jpg")
+        .lowercase()
+        .takeIf { it in setOf("jpg", "jpeg", "png", "webp", "gif") }
+        ?: "jpg"
+    return "page_${(index + 1).toString().padStart(4, '0')}.$extension"
+}
+
+private const val COPY_MANGA_AUTH_REQUIRED_MESSAGE =
+    "拷贝漫画需要登录或官方 App 授权，请在设置页重新登录。"
