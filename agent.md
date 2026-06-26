@@ -3,7 +3,7 @@
 > 本文件是项目的「架构北极星」。当上下文打满或新成员（含 AI Agent）介入时，先读这里。
 > 任何 PR 涉及【新增模块 / 新增 expect / 改变路由 / 改变表结构 / 引入新依赖】必须同步更新对应小节。
 
-最近更新：M7++——copymanga-copy20 其他漫画站点 adapter 接入
+最近更新：M8 计划——漫画阅读性能优化分支启动
 
 ---
 
@@ -226,8 +226,9 @@ flowchart LR
 - [x] **M7++ 已导入在线漫画差量追更** · 2026-06-25 · 基于 `books.sourceId/sourceBookId` 和远程章节 `filePath`，书架长按在线漫画可手动“检查更新”；重新拉取 `RemoteMangaSnapshot` 后只追加缺失章节，并更新已有章节标题/页数/顺序，同时保留 `ChapterEntity.id` 以免破坏阅读进度和书签
 - [x] **M7++ Mihon 漫画 Source 契约吸收** · 2026-06-26 · 参考本地 `/Users/asukaki/code/Daily/mihon`，保留 KMP 内置源 / 手工 port adapter 路线，不接 Android APK extension 运行时；新增 `SourceCapability` 与 `AuthenticatableSource`，把分页目录、远程漫画、授权、导入、外链能力统一暴露给发现页/书架；CopyManga 通过授权能力预检，漫蛙2/青文等源由接口组合自动推导能力
 - [x] **M7++ copymanga-copy20 其他漫画站点 adapter** · 2026-06-26 · 继续参考本地 `/Users/asukaki/code/Daily/copymanga-copy20` 的 Tachiyomi 扩展反编译结果，新增 `vomic漫+` 与 `包子漫画+`：`vomic漫+` 按扩展的 `/pics/login` 账号密码登录流程换取 `Authorization: Bearer <token>`，设置页只提供登录/清除授权入口，公共层只保存 token、不保存账号密码；`包子漫画+` 使用 JSON 目录 + 网页章节页解析，必要时按扩展同款 app-bypass header 兜底最新章节图片；两者都输出 `RemoteMangaSnapshot`，导入阶段只写作品/章节快照，阅读时按章懒加载图片
+- [ ] **M8 漫画阅读性能优化** · 执行中 · 分支 `codex/manga-reader-performance`；导入仍只保存远程漫画章节快照，阅读阶段按收益顺序优化：①性能埋点与图片缓存/并发去重；②当前页前后窗口预取；③章节图片 manifest 缓存与下一章预热；④设置页清理远程图片缓存入口与弱网体验收口。验收以新漫画首章首图显示耗时、翻页等待时间、重复打开命中磁盘缓存、同页并发只发一次请求为核心指标
 - [ ] **M7++ 在线漫画定时追更提醒** · 待办 · 复用手动追更的幂等更新函数，增加平台后台任务或前台启动时批量检查策略；需要先设计检查频率、网络条件、失败退避和用户通知入口
-- [ ] **（远期）M8 视频/动漫播放** · `expect VideoEngine`
+- [ ] **（远期）M9 视频/动漫播放** · `expect VideoEngine`
 
 ## 7. 设计语言
 
@@ -281,6 +282,7 @@ flowchart LR
 | 2026-06-26 | Mihon 模型映射到现有远程漫画快照 | `source + manga.url` 映射为 `sourceId + sourceBookId`，`SChapter.url` 映射为 `RemoteMangaChapter.id` 并继续存入 `ChapterEntity.filePath`，`Page.imageUrl/load` 映射为 `RemoteMangaPage.load`；不新增数据库字段，不在浏览列表阶段 upsert 非书架 manga，只在导入时建立本地书架快照 |
 | 2026-06-26 | 登录态按源声明，不做全局 CookieManager 复制 | CopyManga 继续使用官方 WebView 读取同源 token 并存入 FileVault JSON；后续登录源通过 `AuthenticatableSource` 暴露授权状态与中文提示。发现页导入前先做授权预检，避免把平台 cookie/token 细节扩散到 UI 或通用导入层 |
 | 2026-06-26 | copymanga-copy20 其他站点按 adapter 移植，不运行 APK | `vomic漫+` 的扩展实际是账号登录换 Bearer token，公共层只保存 token，不保存账号密码；`包子漫画+` 没有用户 token 模型，按网页/API 结构解析并保留 app-bypass header 作为图片页兜底。两者继续复用 `sourceId + sourceBookId` 与 `RemoteMangaChapter.id -> ChapterEntity.filePath`，不新增数据库字段 |
+| 2026-06-26 | M8 远程漫画提速只发生在阅读阶段 | 第一性原理上，导入在线漫画是建立本地索引，不应该在导入阶段复制整章图片；本轮只把阅读阶段的 `RemoteMangaPage.load` 升级为可缓存的图片请求模型，通过 Ktor + FileVault 自建缓存、同页并发去重、预取和 manifest 缓存减少等待。暂不改 Room schema，不先切 Coil；Coil 重构作为后续可选 ADR |
 | 2026-05-28 | M5 阅读历史按 30 分钟合并为一次会话 | 历史的核心语义是“连续阅读行为”而不是每次翻页；合并窗口可减少噪音，同时保留 startPage/endPage |
 | 2026-05-28 | M5 书架进度使用进入书架时的 progress 快照 | 避免阅读器内每次进度 upsert 都通过全量 `progress` Flow 触发书架列表重算；书架重新进入时读取最新进度即可 |
 | 2026-05-28 | M5 阅读器退出前 flush 未落库进度 | 翻页保存有 500ms debounce，返回或页面销毁前需要立即落库，避免快速退出丢失历史和进度 |
