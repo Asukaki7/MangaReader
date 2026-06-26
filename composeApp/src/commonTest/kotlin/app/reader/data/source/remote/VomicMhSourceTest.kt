@@ -65,9 +65,11 @@ class VomicMhSourceTest {
 
         assertTrue(content is SourceContent.RemoteMangaSnapshot)
         assertEquals("测试漫画", content.title)
-        assertEquals(1, content.chapters.size)
-        assertEquals("501", content.chapters[0].id)
+        assertEquals(2, content.chapters.size)
+        assertEquals("301", content.chapters[0].id)
         assertEquals("正篇 · 第一话", content.chapters[0].title)
+        assertEquals("101", content.chapters[1].id)
+        assertEquals("正篇 · 第三话", content.chapters[1].title)
         assertEquals(listOf<String?>("Bearer reader-token"), requestedAuthHeaders)
     }
 
@@ -78,7 +80,7 @@ class VomicMhSourceTest {
             tokenProvider = StaticSourceTokenProvider(token = "reader-token"),
         )
 
-        val pages = source.loadRemoteMangaPages(sourceBookId = "100", sourceChapterId = "501")
+        val pages = source.loadRemoteMangaPages(sourceBookId = "100", sourceChapterId = "301")
 
         assertEquals(2, pages.size)
         assertEquals("page_0001.jpg", pages[0].fileName)
@@ -251,7 +253,13 @@ private const val VOMIC_DETAIL_JSON = """
       {
         "values": [
           {
-            "id": 501,
+            "id": 101,
+            "name": "第三话",
+            "car_id": 100,
+            "group_name": "正篇"
+          },
+          {
+            "id": 301,
             "name": "第一话",
             "car_id": 100,
             "group_name": "正篇"
@@ -267,7 +275,7 @@ private const val VOMIC_CONTENT_JSON = """
 {
   "code": 200,
   "data": {
-    "id": 501,
+    "id": 301,
     "car_id": 100,
     "img_list": [
       { "url": "https://img.example.test/vomic-one.jpg" },

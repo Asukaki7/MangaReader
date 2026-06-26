@@ -255,7 +255,11 @@ private fun parseBaoziChapters(html: String): List<BaoziChapterDraft> {
         }
         .distinctBy { it.path }
         .toList()
-    return chapters.sortedBy { it.chapterSlotForSort() }
+    return chapters.sortedWith(
+        compareBy<BaoziChapterDraft> { it.chapterSlotForSort().section }
+            .thenBy { it.chapterSlotForSort().chapter }
+            .thenBy { it.path },
+    )
 }
 
 private fun parseBaoziAmpImageUrls(html: String): List<String> =
@@ -292,11 +296,18 @@ private fun String.toBaoziChapterPath(): String {
     return baoziPathFromUrl(href)
 }
 
-private fun BaoziChapterDraft.chapterSlotForSort(): Int =
-    path.substringAfterLast('_', "")
-        .substringBefore(".html")
-        .toIntOrNull()
-        ?: Int.MAX_VALUE
+private fun BaoziChapterDraft.chapterSlotForSort(): BaoziChapterSlot {
+    val fileName = path.substringAfterLast('/').substringBefore(".html")
+    return BaoziChapterSlot(
+        section = fileName.substringBefore('_', "").toIntOrNull() ?: Int.MAX_VALUE,
+        chapter = fileName.substringAfter('_', "").toIntOrNull() ?: Int.MAX_VALUE,
+    )
+}
+
+private data class BaoziChapterSlot(
+    val section: Int,
+    val chapter: Int,
+)
 
 private fun String.queryParameter(name: String): String? =
     substringAfter('?', "")

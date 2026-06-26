@@ -41,11 +41,13 @@ class BaoziManhuaSourceTest {
 
         assertTrue(content is SourceContent.RemoteMangaSnapshot)
         assertEquals("包子测试", content.title)
-        assertEquals(2, content.chapters.size)
+        assertEquals(3, content.chapters.size)
         assertEquals("/comic/chapter/baozi-100/1_1.html", content.chapters[0].id)
         assertEquals("第 1 话", content.chapters[0].title)
         assertEquals("/comic/chapter/baozi-100/1_2.html", content.chapters[1].id)
         assertEquals("第 2 话", content.chapters[1].title)
+        assertEquals("/comic/chapter/baozi-100/2_1.html", content.chapters[2].id)
+        assertEquals("第二卷 第 1 话", content.chapters[2].title)
     }
 
     @Test
@@ -161,6 +163,7 @@ private const val BAOZI_DETAIL_HTML = """
   <body>
     <h1 class="comics-detail__title">包子测试</h1>
     <div class="comics-chapters">
+      <a href="/comic/chapter/baozi-100/2_1.html">第二卷 第 1 话</a>
       <a href="/comic/chapter/baozi-100/1_2.html">第 2 话</a>
       <a href="/comic/chapter?comic_id=baozi-100&amp;section_slot=1&amp;chapter_slot=1">第 1 话</a>
     </div>

@@ -78,7 +78,7 @@ class VomicMhSource(
             .flatMap { it.values }
             .filter { it.id > 0 }
             .distinctBy { it.id }
-            .sortedBy { it.id }
+            .sortedWith(compareBy<VomicChapterDto> { it.readingOrderKey() }.thenBy { it.id })
         if (chapters.isEmpty()) {
             error("《${book.title}》没有可导入的章节")
         }
@@ -303,3 +303,66 @@ private fun vomicImageFileName(index: Int, url: String): String {
 
 internal fun String.removeVomicBearerPrefix(): String =
     replace(Regex("^Bearer\\s+", RegexOption.IGNORE_CASE), "").trim()
+
+private fun VomicChapterDto.readingOrderKey(): Double =
+    chapterNumberFromText(name)
+        ?: chapterNumberFromText(groupName)
+        ?: id.toDouble()
+
+private fun chapterNumberFromText(text: String): Double? {
+    val normalized = text.trim()
+    if (normalized.isBlank()) return null
+    if (normalized.contains("序章") || normalized.contains("序话") || normalized.contains("序話")) {
+        return 0.0
+    }
+    val token = VOMIC_CHAPTER_NUMBER_REGEX.findAll(normalized)
+        .lastOrNull()
+        ?.groupValues
+        ?.get(1)
+        ?: return null
+    return token.toDoubleOrNull()
+        ?: chineseNumberToInt(token)?.toDouble()
+}
+
+private fun chineseNumberToInt(text: String): Int? {
+    var result = 0
+    var pending = 0
+    var hasNumber = false
+    for (char in text) {
+        val digit = VOMIC_CHINESE_DIGITS[char]
+        if (digit != null) {
+            pending = digit
+            hasNumber = true
+            continue
+        }
+        val unit = VOMIC_CHINESE_UNITS[char] ?: return null
+        result += (pending.takeIf { it > 0 } ?: 1) * unit
+        pending = 0
+        hasNumber = true
+    }
+    return (result + pending).takeIf { hasNumber }
+}
+
+private val VOMIC_CHAPTER_NUMBER_REGEX =
+    Regex("""(?:第\s*)?([0-9]+(?:\.[0-9]+)?|[零〇一二两三四五六七八九十百千]+)\s*(?:话|話|章|回|节|節)""")
+
+private val VOMIC_CHINESE_DIGITS = mapOf(
+    '零' to 0,
+    '〇' to 0,
+    '一' to 1,
+    '二' to 2,
+    '两' to 2,
+    '三' to 3,
+    '四' to 4,
+    '五' to 5,
+    '六' to 6,
+    '七' to 7,
+    '八' to 8,
+    '九' to 9,
+)
+
+private val VOMIC_CHINESE_UNITS = mapOf(
+    '十' to 10,
+    '百' to 100,
+    '千' to 1000,
+)
