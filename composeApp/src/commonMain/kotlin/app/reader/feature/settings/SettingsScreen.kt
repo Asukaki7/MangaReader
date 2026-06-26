@@ -29,12 +29,17 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.reader.core.CopyMangaAuthResult
 import app.reader.core.currentPlatform
 import app.reader.core.rememberCopyMangaAuthLauncher
+import app.reader.data.source.remote.VOMIC_MH_SOURCE_ID
+import app.reader.data.source.remote.VOMIC_MH_SOURCE_NAME
 import app.reader.domain.model.MangaReadingMode
 import app.reader.domain.model.NovelReaderTheme
 import app.reader.domain.model.label
@@ -45,6 +50,8 @@ import kotlin.math.roundToInt
 fun SettingsScreen(viewModel: SettingsViewModel) {
     val state by viewModel.state.collectAsState()
     val platform = remember { currentPlatform() }
+    var vomicIdentity by remember { mutableStateOf("") }
+    var vomicPassword by remember { mutableStateOf("") }
     val launchCopyMangaAuth = rememberCopyMangaAuthLauncher { result ->
         when (result) {
             is CopyMangaAuthResult.Success -> viewModel.saveCopyMangaToken(result.token)
@@ -162,6 +169,65 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                             }
                         }
                         state.copyMangaAuthMessage?.let { message ->
+                            Text(
+                                text = message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                        Text("vomic漫+ 授权")
+                        Text(
+                            text = if (state.sourceAuthPreferences.isAuthorized(VOMIC_MH_SOURCE_ID)) {
+                                "已授权，可导入 vomic漫+ 章节快照并在阅读时在线加载图片。"
+                            } else {
+                                "导入或阅读 vomic漫+ 内容需要先登录。"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedTextField(
+                            value = vomicIdentity,
+                            onValueChange = { vomicIdentity = it },
+                            placeholder = { Text("账号 / 邮箱") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = vomicPassword,
+                            onValueChange = { vomicPassword = it },
+                            placeholder = { Text("密码") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(
+                                onClick = {
+                                    viewModel.loginVomicMh(vomicIdentity, vomicPassword)
+                                    vomicPassword = ""
+                                },
+                                enabled = vomicIdentity.isNotBlank() &&
+                                    vomicPassword.isNotBlank() &&
+                                    !state.sourceAuthInProgress,
+                            ) {
+                                Text(if (state.sourceAuthInProgress) "登录中" else "登录")
+                            }
+                            if (state.sourceAuthPreferences.isAuthorized(VOMIC_MH_SOURCE_ID)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        viewModel.clearSourceAuthorization(VOMIC_MH_SOURCE_ID, VOMIC_MH_SOURCE_NAME)
+                                    },
+                                    enabled = !state.sourceAuthInProgress,
+                                ) {
+                                    Text("清除授权")
+                                }
+                            }
+                        }
+                        state.sourceAuthMessage?.let { message ->
                             Text(
                                 text = message,
                                 style = MaterialTheme.typography.bodySmall,

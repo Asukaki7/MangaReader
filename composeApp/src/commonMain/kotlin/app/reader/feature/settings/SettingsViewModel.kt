@@ -11,6 +11,11 @@ import app.reader.data.repository.NovelReaderPreferences
 import app.reader.data.repository.NovelReaderPreferencesRepository
 import app.reader.data.repository.OpdsPreferences
 import app.reader.data.repository.OpdsPreferencesRepository
+import app.reader.data.repository.SourceAuthPreferences
+import app.reader.data.repository.SourceAuthPreferencesRepository
+import app.reader.data.source.remote.VOMIC_MH_SOURCE_ID
+import app.reader.data.source.remote.VOMIC_MH_SOURCE_NAME
+import app.reader.data.source.remote.VomicMhAuthenticator
 import app.reader.domain.model.MangaReadingMode
 import app.reader.domain.model.NovelReaderTheme
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,7 +29,10 @@ data class SettingsUiState(
     val novelPreferences: NovelReaderPreferences = NovelReaderPreferences(),
     val opdsPreferences: OpdsPreferences = OpdsPreferences(),
     val copyMangaPreferences: CopyMangaPreferences = CopyMangaPreferences(),
+    val sourceAuthPreferences: SourceAuthPreferences = SourceAuthPreferences(),
     val copyMangaAuthMessage: String? = null,
+    val sourceAuthMessage: String? = null,
+    val sourceAuthInProgress: Boolean = false,
 )
 
 class SettingsViewModel(
@@ -32,6 +40,8 @@ class SettingsViewModel(
     private val novelPreferencesRepository: NovelReaderPreferencesRepository,
     private val opdsPreferencesRepository: OpdsPreferencesRepository,
     private val copyMangaPreferencesRepository: CopyMangaPreferencesRepository,
+    private val sourceAuthPreferencesRepository: SourceAuthPreferencesRepository,
+    private val vomicMhAuthenticator: VomicMhAuthenticator,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SettingsUiState())
@@ -56,6 +66,11 @@ class SettingsViewModel(
         viewModelScope.launch {
             copyMangaPreferencesRepository.observePreferences().collect { preferences ->
                 _state.update { it.copy(copyMangaPreferences = preferences) }
+            }
+        }
+        viewModelScope.launch {
+            sourceAuthPreferencesRepository.observePreferences().collect { preferences ->
+                _state.update { it.copy(sourceAuthPreferences = preferences) }
             }
         }
     }
@@ -136,5 +151,65 @@ class SettingsViewModel(
 
     fun clearCopyMangaAuthMessage() {
         _state.update { it.copy(copyMangaAuthMessage = null) }
+    }
+
+    fun loginVomicMh(identity: String, password: String) {
+        val safeIdentity = identity.trim()
+        if (safeIdentity.isBlank()) {
+            setSourceAuthMessage("请输入 vomic漫+ 账号")
+            return
+        }
+        if (password.isBlank()) {
+            setSourceAuthMessage("请输入 vomic漫+ 密码")
+            return
+        }
+        if (_state.value.sourceAuthInProgress) return
+
+        viewModelScope.launch {
+            _state.update { it.copy(sourceAuthInProgress = true, sourceAuthMessage = "正在登录 vomic漫+") }
+            val outcome = runCatching {
+                vomicMhAuthenticator.login(identity = safeIdentity, password = password)
+            }
+            outcome.fold(
+                onSuccess = { session ->
+                    sourceAuthPreferencesRepository.saveToken(
+                        sourceId = VOMIC_MH_SOURCE_ID,
+                        token = session.token,
+                        authorizedAt = currentTimeMillis(),
+                    )
+                    val userLabel = session.userName?.let { "：$it" }.orEmpty()
+                    _state.update {
+                        it.copy(
+                            sourceAuthInProgress = false,
+                            sourceAuthMessage = "$VOMIC_MH_SOURCE_NAME 授权已保存$userLabel",
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    _state.update {
+                        it.copy(
+                            sourceAuthInProgress = false,
+                            sourceAuthMessage = error.message?.takeIf(String::isNotBlank)
+                                ?: "$VOMIC_MH_SOURCE_NAME 登录失败，请稍后重试",
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun clearSourceAuthorization(sourceId: String, sourceName: String) {
+        viewModelScope.launch {
+            sourceAuthPreferencesRepository.clearToken(sourceId)
+            _state.update { it.copy(sourceAuthMessage = "已清除$sourceName 授权") }
+        }
+    }
+
+    fun setSourceAuthMessage(message: String) {
+        _state.update { it.copy(sourceAuthMessage = message) }
+    }
+
+    fun clearSourceAuthMessage() {
+        _state.update { it.copy(sourceAuthMessage = null) }
     }
 }

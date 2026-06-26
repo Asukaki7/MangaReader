@@ -1,9 +1,12 @@
 package app.reader.data.source
 
 import app.reader.data.repository.CopyMangaTokenProvider
+import app.reader.data.repository.SourceTokenProvider
+import app.reader.data.source.remote.BaoziManhuaSource
 import app.reader.data.source.remote.ChingWinSource
 import app.reader.data.source.remote.CopyMangaSource
 import app.reader.data.source.remote.ManwaYuSource
+import app.reader.data.source.remote.VomicMhSource
 import app.reader.domain.model.SourceBook
 import app.reader.domain.model.SourceKind
 import io.ktor.client.HttpClient
@@ -52,6 +55,40 @@ class SourceCapabilityTest {
     }
 
     @Test
+    fun vomicCapabilitiesDescribePagedRemoteMangaWithAuth() = runTest {
+        val source = VomicMhSource(
+            client = mockHttpClient(),
+            tokenProvider = StaticSourceTokenProvider(token = ""),
+        )
+
+        assertEquals(
+            setOf(
+                SourceCapability.IMPORT,
+                SourceCapability.PAGED_CATALOG,
+                SourceCapability.REMOTE_MANGA,
+                SourceCapability.AUTH_REQUIRED,
+            ),
+            source.sourceCapabilities(),
+        )
+        assertFalse(source.isAuthorized())
+        assertEquals("vomic漫+ 需要登录授权，请在设置页登录后再导入或阅读。", source.authorizationRequiredMessage)
+    }
+
+    @Test
+    fun baoziCapabilitiesDescribePagedRemoteMangaWithoutAuth() {
+        val source = BaoziManhuaSource(mockHttpClient())
+
+        assertEquals(
+            setOf(
+                SourceCapability.IMPORT,
+                SourceCapability.PAGED_CATALOG,
+                SourceCapability.REMOTE_MANGA,
+            ),
+            source.sourceCapabilities(),
+        )
+    }
+
+    @Test
     fun chingWinCapabilitiesDescribeExternalLinkOnlySource() {
         val source = ChingWinSource(mockHttpClient())
 
@@ -82,6 +119,10 @@ class SourceCapabilityTest {
 
 private class StaticTokenProvider(private val token: String) : CopyMangaTokenProvider {
     override suspend fun currentToken(): String = token
+}
+
+private class StaticSourceTokenProvider(private val token: String) : SourceTokenProvider {
+    override suspend fun currentToken(sourceId: String): String = token
 }
 
 private class PlainSingleFileSource : BookSource {
