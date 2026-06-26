@@ -219,7 +219,9 @@ class SourceImporter(
         )
         is SourceContent.RemoteMangaSnapshot -> orchestrator.importRemoteMangaSnapshot(
             title = content.title,
-            chapters = content.chapters.map { it.toImporterChapter() },
+            chapters = content.chapters
+                .remoteMangaChaptersInReadingOrder()
+                .map { it.toImporterChapter() },
             sourceRef = sourceRef,
             coverPathOverride = coverPathOverride,
             onProgress = onProgress,
@@ -292,7 +294,9 @@ internal fun mergeRemoteMangaSnapshotChapters(
     existing: List<ChapterEntity>,
     snapshot: List<SourceContent.RemoteMangaChapter>,
 ): RemoteMangaChapterMerge {
-    val validSnapshot = snapshot.filter { it.id.isNotBlank() && it.title.isNotBlank() }
+    val validSnapshot = snapshot
+        .filter { it.id.isNotBlank() && it.title.isNotBlank() }
+        .remoteMangaChaptersInReadingOrder()
     val existingBySourceChapterId = existing.associateBy { it.filePath }
     var addedChapters = 0
     val currentSourceIds = validSnapshot.map { it.id }.toSet()
@@ -325,11 +329,144 @@ internal fun mergeRemoteMangaSnapshotChapters(
     )
 }
 
+internal fun List<SourceContent.RemoteMangaChapter>.remoteMangaChaptersInReadingOrder(): List<SourceContent.RemoteMangaChapter> {
+    // 不同站点的目录常见“最新在前”，这里在落库前统一归一化，保证无进度打开时从第一章开始。
+    val keyedChapters = mapIndexed { index, chapter ->
+        RemoteMangaChapterOrder(
+            chapter = chapter,
+            originalIndex = index,
+            key = chapter.readingOrderKey(),
+        )
+    }
+    if (keyedChapters.none { it.key != null }) {
+        return this
+    }
+    return keyedChapters
+        .sortedWith(REMOTE_MANGA_CHAPTER_ORDER_COMPARATOR)
+        .map { it.chapter }
+}
+
+private data class RemoteMangaChapterOrder(
+    val chapter: SourceContent.RemoteMangaChapter,
+    val originalIndex: Int,
+    val key: List<Double>?,
+)
+
+private val REMOTE_MANGA_CHAPTER_ORDER_COMPARATOR = Comparator<RemoteMangaChapterOrder> { left, right ->
+    val leftKey = left.key
+    val rightKey = right.key
+    when {
+        leftKey == null && rightKey == null -> left.originalIndex.compareTo(right.originalIndex)
+        leftKey == null -> 1
+        rightKey == null -> -1
+        else -> compareChapterOrderKeys(leftKey, rightKey)
+            .takeIf { it != 0 }
+            ?: left.originalIndex.compareTo(right.originalIndex)
+    }
+}
+
+private fun SourceContent.RemoteMangaChapter.readingOrderKey(): List<Double>? =
+    chapterOrderKeyFromTitle(title)
+        ?: chapterOrderKeyFromPath(id)
+
+private fun chapterOrderKeyFromTitle(title: String): List<Double>? {
+    val normalized = title.trim()
+    if (normalized.isBlank()) return null
+    if (
+        normalized.contains("序章") ||
+        normalized.contains("序话") ||
+        normalized.contains("序話") ||
+        normalized.contains("序回")
+    ) {
+        return listOf(0.0)
+    }
+    CHAPTER_MARKED_NUMBER_REGEX.findAll(normalized)
+        .mapNotNull { match -> match.groupValues.getOrNull(1)?.toChapterNumber() }
+        .toList()
+        .takeIf { it.isNotEmpty() }
+        ?.let { return it }
+    val leadingNumber = CHAPTER_LEADING_NUMBER_REGEX.find(normalized)
+        ?.groupValues
+        ?.getOrNull(1)
+        ?.toDoubleOrNull()
+    return leadingNumber?.let { listOf(it) }
+}
+
+private fun chapterOrderKeyFromPath(path: String): List<Double>? {
+    val fileName = path.substringAfterLast('/').substringBeforeLast('.')
+    val slot = CHAPTER_SLOT_PATH_REGEX.matchEntire(fileName) ?: return null
+    return listOf(
+        slot.groupValues[1].toDouble(),
+        slot.groupValues[2].toDouble(),
+    )
+}
+
+private fun compareChapterOrderKeys(left: List<Double>, right: List<Double>): Int {
+    val size = minOf(left.size, right.size)
+    for (index in 0 until size) {
+        val compare = left[index].compareTo(right[index])
+        if (compare != 0) return compare
+    }
+    return left.size.compareTo(right.size)
+}
+
+private fun String.toChapterNumber(): Double? =
+    toDoubleOrNull() ?: chineseNumberToInt(this)?.toDouble()
+
+private fun chineseNumberToInt(text: String): Int? {
+    var result = 0
+    var pending = 0
+    var hasNumber = false
+    for (char in text) {
+        val digit = CHINESE_DIGITS[char]
+        if (digit != null) {
+            pending = digit
+            hasNumber = true
+            continue
+        }
+        val unit = CHINESE_UNITS[char] ?: return null
+        result += (pending.takeIf { it > 0 } ?: 1) * unit
+        pending = 0
+        hasNumber = true
+    }
+    return (result + pending).takeIf { hasNumber }
+}
+
 private fun String.safePathSegment(): String =
     replace(Regex("""[\\/:*?"<>|]"""), "_")
         .replace(Regex("""\s+"""), "_")
         .take(48)
         .ifBlank { "chapter" }
+
+private val CHAPTER_MARKED_NUMBER_REGEX =
+    Regex("""(?:第\s*)?([0-9]+(?:\.[0-9]+)?|[零〇一二两三四五六七八九十百千]+)\s*(?:卷|部|季|话|話|章|回|节|節)""")
+
+private val CHAPTER_LEADING_NUMBER_REGEX =
+    Regex("""^\s*([0-9]+(?:\.[0-9]+)?)\s*[.．、_-]""")
+
+private val CHAPTER_SLOT_PATH_REGEX =
+    Regex("""([0-9]+)_([0-9]+)""")
+
+private val CHINESE_DIGITS = mapOf(
+    '零' to 0,
+    '〇' to 0,
+    '一' to 1,
+    '二' to 2,
+    '两' to 2,
+    '三' to 3,
+    '四' to 4,
+    '五' to 5,
+    '六' to 6,
+    '七' to 7,
+    '八' to 8,
+    '九' to 9,
+)
+
+private val CHINESE_UNITS = mapOf(
+    '十' to 10,
+    '百' to 100,
+    '千' to 1000,
+)
 
 private const val SFACG_SOURCE_ID = "sfacg"
 private const val MANWAYU_SOURCE_ID = "manwayu"

@@ -6,6 +6,32 @@ import kotlin.test.assertEquals
 
 class SourceImporterTest {
     @Test
+    fun remoteMangaSnapshotChaptersUseReadingOrderWhenSourceReturnsLatestFirst() {
+        val snapshot = listOf(
+            SourceContent.RemoteMangaChapter(id = "chapter-3", title = "第三话", pageCountHint = 9),
+            SourceContent.RemoteMangaChapter(id = "chapter-2", title = "第 2 话", pageCountHint = 8),
+            SourceContent.RemoteMangaChapter(id = "chapter-1", title = "第一话", pageCountHint = 7),
+        )
+
+        val ordered = snapshot.remoteMangaChaptersInReadingOrder()
+
+        assertEquals(listOf("chapter-1", "chapter-2", "chapter-3"), ordered.map { it.id })
+    }
+
+    @Test
+    fun remoteMangaSnapshotChaptersKeepVolumeBeforeChapterOrder() {
+        val snapshot = listOf(
+            SourceContent.RemoteMangaChapter(id = "volume-2-1", title = "第二卷 第 1 话", pageCountHint = 10),
+            SourceContent.RemoteMangaChapter(id = "chapter-2", title = "第 2 话", pageCountHint = 8),
+            SourceContent.RemoteMangaChapter(id = "chapter-1", title = "1.姐姐1", pageCountHint = 7),
+        )
+
+        val ordered = snapshot.remoteMangaChaptersInReadingOrder()
+
+        assertEquals(listOf("chapter-1", "chapter-2", "volume-2-1"), ordered.map { it.id })
+    }
+
+    @Test
     fun mergeRemoteMangaSnapshotAppendsMissingChaptersAndKeepsExistingIds() {
         val existing = listOf(
             remoteChapter(
@@ -34,6 +60,24 @@ class SourceImporterTest {
         assertEquals(10, merge.chapters[0].pageCount)
         assertEquals("chapter-b", merge.chapters[1].filePath)
         assertEquals(1, merge.chapters[1].index)
+    }
+
+    @Test
+    fun mergeRemoteMangaSnapshotSortsLatestFirstSnapshotBeforeAssigningIndexes() {
+        val snapshot = listOf(
+            SourceContent.RemoteMangaChapter(id = "chapter-3", title = "第三话", pageCountHint = 9),
+            SourceContent.RemoteMangaChapter(id = "chapter-1", title = "第一话", pageCountHint = 7),
+            SourceContent.RemoteMangaChapter(id = "chapter-2", title = "第二话", pageCountHint = 8),
+        )
+
+        val merge = mergeRemoteMangaSnapshotChapters(
+            bookId = "book",
+            existing = emptyList(),
+            snapshot = snapshot,
+        )
+
+        assertEquals(listOf("chapter-1", "chapter-2", "chapter-3"), merge.chapters.map { it.filePath })
+        assertEquals(listOf(0, 1, 2), merge.chapters.map { it.index })
     }
 
     @Test
