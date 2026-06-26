@@ -29,6 +29,24 @@ interface BookDao {
     @Query("UPDATE books SET coverPath = :coverPath WHERE id = :id")
     suspend fun updateCoverPath(id: String, coverPath: String)
 
+    @Query(
+        """
+        UPDATE books
+        SET title = :title,
+            totalPages = :totalPages,
+            coverPath = :coverPath,
+            sourceUrl = :sourceUrl
+        WHERE id = :id
+        """,
+    )
+    suspend fun updateRemoteSnapshotMetadata(
+        id: String,
+        title: String,
+        totalPages: Int,
+        coverPath: String?,
+        sourceUrl: String?,
+    )
+
     @Query("DELETE FROM books WHERE id = :id")
     suspend fun deleteById(id: String)
 

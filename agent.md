@@ -3,7 +3,7 @@
 > 本文件是项目的「架构北极星」。当上下文打满或新成员（含 AI Agent）介入时，先读这里。
 > 任何 PR 涉及【新增模块 / 新增 expect / 改变路由 / 改变表结构 / 引入新依赖】必须同步更新对应小节。
 
-最近更新：M7++——CopyManga 应用内授权与内容懒加载
+最近更新：M7++——已导入在线漫画差量追更
 
 ---
 
@@ -223,7 +223,8 @@ flowchart LR
 - [x] **M7++ CopyManga 漫画发现入口** · 2026-06-23 · 参考本地 `/Users/asukaki/code/Daily/copymanga-copy20`（APK 经 `jadx` 反编译）接入 `/api/v3/recs` 与 `/api/v3/search/comic` 元数据；详情/章节/图片接口在未授权环境返回 `code=210` 官方 App 限制提示，因此 `CopyMangaSource.supportsImport=false`，只提供正版页面跳转，不抓取受限制图片
 - [x] **M7++ CopyManga 应用内授权与内容接入** · 2026-06-24 · 设置页提供官方页面 WebView 登录入口，读取同源 `localStorage["user"]` 中的 token 并保存为 FileVault JSON 偏好；有授权时 CopyManga 导入作品/章节快照，阅读器按章节懒加载图片页；无授权或接口返回 `code=210` / `show_app=true` 时给出中文提示，不暴露 token、不整本下载图片
 - [x] **M7++ 中文在线漫画导入源** · 2026-06-24 · 参考本地 `/Users/asukaki/code/Daily/copymanga-copy20` 的 `tachiyomi-zh.manwayuplus` 规则，接入漫蛙2 `/api/cate`、`/api/search`、`/api/comic/{id}/chapters`、`/api/comic/image/{chapterId}`；发现页在线目录/搜索可持续更新，导入时输出 `RemoteMangaSnapshot`，书架只保存作品与章节快照；阅读器打开某章时才请求该章图片列表，具体图片字节在页面渲染时按页加载
-- [ ] **M7++ 已导入在线漫画差量追更** · 待办 · 基于 `books.sourceId/sourceBookId` 和章节 ID，给书架内已导入漫画补“检查更新/拉取新增章节”，不再要求用户重复导入整本书
+- [x] **M7++ 已导入在线漫画差量追更** · 2026-06-25 · 基于 `books.sourceId/sourceBookId` 和远程章节 `filePath`，书架长按在线漫画可手动“检查更新”；重新拉取 `RemoteMangaSnapshot` 后只追加缺失章节，并更新已有章节标题/页数/顺序，同时保留 `ChapterEntity.id` 以免破坏阅读进度和书签
+- [ ] **M7++ 在线漫画定时追更提醒** · 待办 · 复用手动追更的幂等更新函数，增加平台后台任务或前台启动时批量检查策略；需要先设计检查频率、网络条件、失败退避和用户通知入口
 - [ ] **（远期）M8 视频/动漫播放** · `expect VideoEngine`
 
 ## 7. 设计语言

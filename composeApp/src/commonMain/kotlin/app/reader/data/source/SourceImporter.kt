@@ -5,10 +5,13 @@ import app.reader.data.importer.ImportPhase
 import app.reader.data.importer.ImportProgress
 import app.reader.data.importer.ImportResult
 import app.reader.data.importer.reportImportProgress
+import app.reader.data.db.entity.ChapterEntity
 import app.reader.data.repository.BookRepository
+import app.reader.domain.model.Book
 import app.reader.domain.model.BookType
 import app.reader.domain.model.CoverRef
 import app.reader.domain.model.SourceBook
+import app.reader.domain.model.SourceKind
 
 /**
  * 把书源内容对接到既有导入流水线。
@@ -24,6 +27,12 @@ class SourceImporter(
     data class ResultRef(
         val bookId: String,
         val isExisting: Boolean,
+    )
+
+    data class UpdateResult(
+        val bookId: String,
+        val addedChapters: Int,
+        val totalChapters: Int,
     )
 
     suspend fun import(
@@ -84,6 +93,55 @@ class SourceImporter(
             onProgress,
         )
         ResultRef(bookId = importResult.bookId, isExisting = false)
+    }
+
+    suspend fun updateRemoteMangaSnapshot(
+        book: Book,
+        fetchContent: suspend (SourceBook) -> SourceContent,
+    ): Result<UpdateResult> = runCatching {
+        if (book.type != BookType.REMOTE_MANGA) {
+            error("只有在线漫画支持检查更新")
+        }
+        val sourceId = book.sourceId?.trim().orEmpty()
+        val sourceBookId = book.sourceBookId?.trim().orEmpty()
+        if (sourceId.isBlank() || sourceBookId.isBlank()) {
+            error("这本漫画缺少来源信息，无法检查更新")
+        }
+
+        val sourceBook = SourceBook(
+            sourceId = sourceId,
+            id = sourceBookId,
+            title = book.title,
+            cover = book.coverPath?.takeIf { it.startsWith("http") }?.let(CoverRef::Remote),
+            kind = SourceKind.MANGA,
+            sourceUrl = book.sourceUrl,
+        )
+        val content = fetchContent(sourceBook)
+        val snapshot = content as? SourceContent.RemoteMangaSnapshot
+            ?: error("当前书源没有返回可追更的漫画章节快照")
+        val existingChapters = repository.getChapters(book.id)
+        val merge = mergeRemoteMangaSnapshotChapters(
+            bookId = book.id,
+            existing = existingChapters,
+            snapshot = snapshot.chapters,
+        )
+        if (merge.chapters.isEmpty()) {
+            error("更新失败：书源没有返回可用章节")
+        }
+
+        repository.insertChapters(merge.chapters)
+        repository.updateRemoteSnapshotMetadata(
+            id = book.id,
+            title = snapshot.title.ifBlank { book.title },
+            totalPages = merge.chapters.sumOf { it.pageCount.coerceAtLeast(0) }.coerceAtLeast(1),
+            coverPath = book.coverPath,
+            sourceUrl = book.sourceUrl,
+        )
+        UpdateResult(
+            bookId = book.id,
+            addedChapters = merge.addedChapters,
+            totalChapters = merge.chapters.size,
+        )
     }
 
     suspend fun import(
@@ -223,6 +281,55 @@ private fun CoverRef?.persistableCoverPath(): String? =
         ?.url
         ?.trim()
         ?.takeIf { it.isNotBlank() }
+
+internal data class RemoteMangaChapterMerge(
+    val chapters: List<ChapterEntity>,
+    val addedChapters: Int,
+)
+
+internal fun mergeRemoteMangaSnapshotChapters(
+    bookId: String,
+    existing: List<ChapterEntity>,
+    snapshot: List<SourceContent.RemoteMangaChapter>,
+): RemoteMangaChapterMerge {
+    val validSnapshot = snapshot.filter { it.id.isNotBlank() && it.title.isNotBlank() }
+    val existingBySourceChapterId = existing.associateBy { it.filePath }
+    var addedChapters = 0
+    val currentSourceIds = validSnapshot.map { it.id }.toSet()
+    val mergedCurrent = validSnapshot.mapIndexed { index, chapter ->
+        val existingChapter = existingBySourceChapterId[chapter.id]
+        if (existingChapter == null) {
+            addedChapters += 1
+        }
+        existingChapter?.copy(
+            title = chapter.title,
+            index = index,
+            pageCount = chapter.pageCountHint.coerceAtLeast(0),
+        ) ?: ChapterEntity(
+            id = "$bookId:$index:${chapter.id.safePathSegment()}",
+            bookId = bookId,
+            title = chapter.title,
+            index = index,
+            filePath = chapter.id,
+            pageCount = chapter.pageCountHint.coerceAtLeast(0),
+        )
+    }
+    val retainedOld = existing
+        .filter { it.filePath !in currentSourceIds }
+        .mapIndexed { offset, chapter ->
+            chapter.copy(index = mergedCurrent.size + offset)
+        }
+    return RemoteMangaChapterMerge(
+        chapters = mergedCurrent + retainedOld,
+        addedChapters = addedChapters,
+    )
+}
+
+private fun String.safePathSegment(): String =
+    replace(Regex("""[\\/:*?"<>|]"""), "_")
+        .replace(Regex("""\s+"""), "_")
+        .take(48)
+        .ifBlank { "chapter" }
 
 private const val SFACG_SOURCE_ID = "sfacg"
 private const val MANWAYU_SOURCE_ID = "manwayu"

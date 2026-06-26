@@ -22,7 +22,9 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 
 private const val COPY_MANGA_API_ORIGIN = "https://api.copy3000.com"
-private const val COPY_MANGA_WEB_ORIGIN = "https://www.copy20.com"
+private const val COPY_MANGA_WEB_ORIGIN = "https://www.copy3000.com"
+private const val COPY_MANGA_API_ORIGIN_HEADER = "https://2025copy.com"
+private const val COPY_MANGA_PLATFORM = "1"
 private const val COPY_MANGA_PAGE_SIZE = 21
 private const val COPY_MANGA_CHAPTER_PAGE_SIZE = 500
 private const val COPY_MANGA_RECOMMEND_POS = "3200102"
@@ -356,17 +358,20 @@ private val copyMangaJson = Json {
 
 private suspend fun HttpClient.copyMangaGet(url: String, token: String? = null) = get(url) {
     header(HttpHeaders.Accept, "application/json")
-    header(HttpHeaders.AcceptLanguage, "en-US,en;q=0.9,zh-CN;q=0.8,zh;q=0.7")
+    header(HttpHeaders.AcceptLanguage, "en-US,en;q=0.9,zh-TW;q=0.8,zh;q=0.7")
     header(HttpHeaders.UserAgent, COPY_MANGA_USER_AGENT)
-    header(HttpHeaders.Referrer, "$COPY_MANGA_WEB_ORIGIN/")
-    header("Origin", COPY_MANGA_WEB_ORIGIN)
-    header("version", "2025.11.21")
-    header("source", "copy20")
-    header("region", "0")
-    header("webp", "0")
-    header("umstring", "")
+    header("Origin", COPY_MANGA_API_ORIGIN_HEADER)
+    header("Version", "2025.11.21")
+    header("Region", "0")
+    header("Webp", "0")
+    header("platform", COPY_MANGA_PLATFORM)
+    header("sec-fetch-dest", "document")
+    header("sec-fetch-mode", "navigate")
+    header("sec-fetch-site", "same-origin")
+    header("sec-fetch-user", "?1")
+    header("upgrade-insecure-requests", "1")
     if (!token.isNullOrBlank()) {
-        header("authorization", "Token $token")
+        header("Authorization", "Token $token")
     }
 }
 
@@ -384,12 +389,17 @@ private fun nextOffset(total: Int, limit: Int, offset: Int): String? {
 
 private fun copyMangaApiErrorMessage(code: Int, message: String): String {
     val text = message.ifBlank { "拷贝漫画接口返回异常：$code" }
-    return if (code == 210 || text.requiresCopyMangaAuthorization()) {
-        COPY_MANGA_AUTH_REQUIRED_MESSAGE
-    } else {
-        text
+    return when {
+        code == 210 -> copyMangaRiskControlMessage(text)
+        text.requiresCopyMangaAuthorization() -> COPY_MANGA_AUTH_REQUIRED_MESSAGE
+        else -> text
     }
 }
+
+private fun copyMangaRiskControlMessage(message: String): String =
+    "拷贝漫画服务端返回 210，当前授权来源被拒绝：$message。" +
+        "请先在官方页面确认账号状态，清除本应用里的授权后通过 copy3000 官方入口重新登录；" +
+        "如果仍提示盗版或异常来源，短时间内不要反复授权，等待服务端限制解除。"
 
 private fun String.requiresCopyMangaAuthorization(): Boolean =
     contains("show_app", ignoreCase = true) ||

@@ -2,6 +2,7 @@ package app.reader.feature.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.reader.core.clearCopyMangaAuthWebData
 import app.reader.data.importer.currentTimeMillis
 import app.reader.data.repository.CopyMangaPreferences
 import app.reader.data.repository.CopyMangaPreferencesRepository
@@ -119,7 +120,13 @@ class SettingsViewModel(
     fun clearCopyMangaAuthorization() {
         viewModelScope.launch {
             copyMangaPreferencesRepository.clearToken()
-            _state.update { it.copy(copyMangaAuthMessage = "已清除拷贝漫画授权") }
+            val clearedWebData = clearCopyMangaAuthWebData()
+            val message = if (clearedWebData) {
+                "已清除拷贝漫画授权和网页登录态"
+            } else {
+                "已清除拷贝漫画授权；网页登录态可能已为空"
+            }
+            _state.update { it.copy(copyMangaAuthMessage = message) }
         }
     }
 

@@ -41,6 +41,20 @@ class BookRepository(
     suspend fun updateBookCoverPath(id: String, coverPath: String) =
         bookDao.updateCoverPath(id, coverPath)
 
+    suspend fun updateRemoteSnapshotMetadata(
+        id: String,
+        title: String,
+        totalPages: Int,
+        coverPath: String?,
+        sourceUrl: String?,
+    ) = bookDao.updateRemoteSnapshotMetadata(
+        id = id,
+        title = title,
+        totalPages = totalPages,
+        coverPath = coverPath,
+        sourceUrl = sourceUrl,
+    )
+
     fun observeChapters(bookId: String): Flow<List<ChapterEntity>> =
         chapterDao.observeByBook(bookId)
 

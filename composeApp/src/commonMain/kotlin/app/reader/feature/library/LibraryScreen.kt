@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -56,9 +57,10 @@ fun LibraryScreen(
 ) {
     val books by viewModel.books.collectAsState()
     val importing by viewModel.importing.collectAsState()
+    val updatingBookId by viewModel.updatingBookId.collectAsState()
     val error by viewModel.error.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
-    var bookToDelete by remember { mutableStateOf<Book?>(null) }
+    var selectedBook by remember { mutableStateOf<Book?>(null) }
     var showMenu by remember { mutableStateOf(false) }
 
     // 单文件选择器（PDF/CBZ/TXT/单图）
@@ -181,7 +183,7 @@ fun LibraryScreen(
                                     onOpenManga(book.id)
                                 }
                             },
-                            onLongClick = { bookToDelete = book },
+                            onLongClick = { selectedBook = book },
                         ),
                     )
                 }
@@ -189,22 +191,45 @@ fun LibraryScreen(
         }
     }
 
-    // 删除确认对话框
-    bookToDelete?.let { book ->
+    // 长按书籍后的操作弹窗。在线漫画额外提供手动追更入口；定时追更可复用同一套更新逻辑。
+    selectedBook?.let { book ->
+        val canCheckUpdates = viewModel.canCheckUpdates(book)
+        val isUpdatingThisBook = updatingBookId == book.id
         AlertDialog(
-            onDismissRequest = { bookToDelete = null },
-            title = { Text("删除确认") },
-            text = { Text("确定要删除「${book.title}」吗？此操作不可撤销。") },
+            onDismissRequest = { selectedBook = null },
+            title = { Text("书籍操作") },
+            text = {
+                Text(
+                    if (canCheckUpdates) {
+                        "可以检查「${book.title}」是否有新章节，也可以删除本地书架记录。"
+                    } else {
+                        "确定要删除「${book.title}」吗？此操作不可撤销。"
+                    },
+                )
+            },
             confirmButton = {
-                TextButton(onClick = {
-                    viewModel.deleteBook(book.id)
-                    bookToDelete = null
-                }) {
-                    Text("删除", color = MaterialTheme.colorScheme.error)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (canCheckUpdates) {
+                        TextButton(
+                            enabled = !isUpdatingThisBook,
+                            onClick = {
+                                viewModel.checkRemoteMangaUpdates(book)
+                                selectedBook = null
+                            },
+                        ) {
+                            Text(if (isUpdatingThisBook) "检查中" else "检查更新")
+                        }
+                    }
+                    TextButton(onClick = {
+                        viewModel.deleteBook(book.id)
+                        selectedBook = null
+                    }) {
+                        Text("删除", color = MaterialTheme.colorScheme.error)
+                    }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { bookToDelete = null }) {
+                TextButton(onClick = { selectedBook = null }) {
                     Text("取消")
                 }
             },

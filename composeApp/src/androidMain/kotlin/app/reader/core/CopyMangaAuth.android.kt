@@ -1,7 +1,11 @@
 package app.reader.core
 
 import android.annotation.SuppressLint
+import android.webkit.CookieManager
+import android.webkit.WebStorage
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Column
@@ -16,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 
 @Composable
 actual fun rememberCopyMangaAuthLauncher(
@@ -34,6 +41,14 @@ actual fun rememberCopyMangaAuthLauncher(
     val latestOnResult by rememberUpdatedState(onResult)
     var visible by remember { mutableStateOf(false) }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var interceptedToken by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(visible, webView) {
+        val currentWebView = webView
+        if (!visible || currentWebView == null) return@LaunchedEffect
+        clearCopyMangaAuthWebData()
+        currentWebView.loadUrl(COPY_MANGA_AUTH_URL)
+    }
 
     if (visible) {
         Dialog(
@@ -72,9 +87,21 @@ actual fun rememberCopyMangaAuthLauncher(
                         Button(
                             onClick = {
                                 val currentWebView = webView
+                                val headerToken = interceptedToken?.trim()
                                 if (currentWebView == null) {
                                     visible = false
                                     latestOnResult(CopyMangaAuthResult.Failure("拷贝漫画登录页尚未加载完成"))
+                                    return@Button
+                                }
+                                if (!headerToken.isNullOrBlank()) {
+                                    visible = false
+                                    latestOnResult(CopyMangaAuthResult.Success(headerToken))
+                                    return@Button
+                                }
+                                val cookieToken = currentWebView.copyMangaCookieToken()
+                                if (!cookieToken.isNullOrBlank()) {
+                                    visible = false
+                                    latestOnResult(CopyMangaAuthResult.Success(cookieToken))
                                     return@Button
                                 }
                                 currentWebView.evaluateJavascript(COPY_MANGA_AUTH_TOKEN_SCRIPT) { payload ->
@@ -99,9 +126,10 @@ actual fun rememberCopyMangaAuthLauncher(
                             .weight(1f),
                         factory = { context ->
                             WebView(context).apply {
-                                configureForCopyMangaAuth()
+                                configureForCopyMangaAuth { token ->
+                                    interceptedToken = token
+                                }
                                 webView = this
-                                loadUrl(COPY_MANGA_AUTH_URL)
                             }
                         },
                     )
@@ -116,13 +144,59 @@ actual fun rememberCopyMangaAuthLauncher(
         }
     }
 
-    return { visible = true }
+    return {
+        interceptedToken = null
+        visible = true
+    }
+}
+
+actual suspend fun clearCopyMangaAuthWebData(): Boolean {
+    val cookieManager = CookieManager.getInstance()
+    suspendCancellableCoroutine<Unit> { continuation ->
+        cookieManager.removeAllCookies {
+            if (continuation.isActive) {
+                continuation.resume(Unit)
+            }
+        }
+    }
+    cookieManager.flush()
+    WebStorage.getInstance().deleteAllData()
+    return true
 }
 
 @SuppressLint("SetJavaScriptEnabled")
-private fun WebView.configureForCopyMangaAuth() {
-    webViewClient = WebViewClient()
+private fun WebView.configureForCopyMangaAuth(onTokenIntercepted: (String) -> Unit) {
+    CookieManager.getInstance().apply {
+        setAcceptCookie(true)
+        setAcceptThirdPartyCookies(this@configureForCopyMangaAuth, true)
+    }
+    webViewClient = object : WebViewClient() {
+        override fun shouldInterceptRequest(
+            view: WebView?,
+            request: WebResourceRequest?,
+        ): WebResourceResponse? {
+            val requestUrl = request?.url?.toString().orEmpty()
+            if (requestUrl.endsWith("/system/config/2020/1")) {
+                val token = extractCopyMangaTokenFromAuthorizationHeader(
+                    request?.requestHeaders?.get("Authorization"),
+                )
+                if (!token.isNullOrBlank()) {
+                    post { onTokenIntercepted(token) }
+                }
+            }
+            return super.shouldInterceptRequest(view, request)
+        }
+    }
     webChromeClient = WebChromeClient()
     settings.javaScriptEnabled = true
     settings.domStorageEnabled = true
+}
+
+private fun WebView.copyMangaCookieToken(): String? {
+    val cookieManager = CookieManager.getInstance()
+    cookieManager.flush()
+    val urls = listOfNotNull(url) + COPY_MANGA_AUTH_URLS
+    return urls.firstNotNullOfOrNull { authUrl ->
+        extractCopyMangaTokenFromCookieHeader(cookieManager.getCookie(authUrl))
+    }
 }

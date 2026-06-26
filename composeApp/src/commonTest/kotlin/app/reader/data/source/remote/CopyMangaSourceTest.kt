@@ -7,6 +7,7 @@ import app.reader.domain.model.SourceKind
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
@@ -15,6 +16,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CopyMangaSourceTest {
@@ -37,9 +39,9 @@ class CopyMangaSourceTest {
         val requestedPaths = mutableListOf<String>()
         val requestedAuthHeaders = mutableListOf<String?>()
         val source = CopyMangaSource(
-            client = mockCopyMangaClient { path, authorization ->
+            client = mockCopyMangaClient { path, headers ->
                 requestedPaths += path
-                requestedAuthHeaders += authorization
+                requestedAuthHeaders += headers[HttpHeaders.Authorization]
             },
             tokenProvider = TestTokenProvider("reader-token"),
         )
@@ -57,6 +59,32 @@ class CopyMangaSourceTest {
         assertTrue(requestedPaths.contains("/api/v3/comic/demo/group/default/chapters"))
         assertTrue(requestedPaths.none { it.contains("/chapter2/") })
         assertTrue(requestedAuthHeaders.filterNotNull().all { it == "Token reader-token" })
+    }
+
+    @Test
+    fun copyMangaRequestsUseCurrentOfficialHeaderShape() = runTest {
+        val requestedHeaders = mutableListOf<Headers>()
+        val source = CopyMangaSource(
+            client = mockCopyMangaClient { _, headers -> requestedHeaders += headers },
+            tokenProvider = TestTokenProvider("reader-token"),
+        )
+
+        source.fetchContent(copyMangaBook())
+
+        val headers = requestedHeaders.first()
+        assertEquals("Token reader-token", headers[HttpHeaders.Authorization])
+        assertEquals("https://2025copy.com", headers["Origin"])
+        assertEquals("2025.11.21", headers["Version"])
+        assertEquals("0", headers["Region"])
+        assertEquals("0", headers["Webp"])
+        assertEquals("1", headers["platform"])
+        assertEquals("document", headers["sec-fetch-dest"])
+        assertEquals("navigate", headers["sec-fetch-mode"])
+        assertEquals("same-origin", headers["sec-fetch-site"])
+        assertEquals("?1", headers["sec-fetch-user"])
+        assertEquals("1", headers["upgrade-insecure-requests"])
+        assertNull(headers["source"])
+        assertNull(headers["umstring"])
     }
 
     @Test
@@ -125,7 +153,8 @@ class CopyMangaSourceTest {
             source.fetchContent(copyMangaBook(id = "restricted"))
         }
 
-        assertTrue(error.message.orEmpty().contains("设置页重新登录"))
+        assertTrue(error.message.orEmpty().contains("服务端返回 210"))
+        assertTrue(error.message.orEmpty().contains("等待服务端限制解除"))
     }
 }
 
@@ -136,11 +165,11 @@ private class TestTokenProvider(
 }
 
 private fun mockCopyMangaClient(
-    onRequest: (path: String, authorization: String?) -> Unit = { _, _ -> },
+    onRequest: (path: String, headers: Headers) -> Unit = { _, _ -> },
 ): HttpClient = HttpClient(
     MockEngine { request ->
         val path = request.url.encodedPath
-        onRequest(path, request.headers["authorization"])
+        onRequest(path, request.headers)
         val content = when (path) {
             "/api/v3/comic2/demo" -> COPY_MANGA_DETAIL_JSON
             "/api/v3/comic/demo/group/default/chapters" -> COPY_MANGA_CHAPTERS_JSON
