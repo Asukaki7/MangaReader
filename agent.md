@@ -3,7 +3,7 @@
 > 本文件是项目的「架构北极星」。当上下文打满或新成员（含 AI Agent）介入时，先读这里。
 > 任何 PR 涉及【新增模块 / 新增 expect / 改变路由 / 改变表结构 / 引入新依赖】必须同步更新对应小节。
 
-最近更新：M7++——已导入在线漫画差量追更
+最近更新：M7++——漫画 Source 契约吸收 Mihon 设计
 
 ---
 
@@ -93,7 +93,7 @@ composeApp/src/
 │  │   │   ├─ ReadingExperienceRepository.kt # 历史与书签体验聚合
 │  │   │   └─ ReaderDeviceControlsRepository.kt # 阅读器常亮/亮度偏好（漫画小说共享、持久化）
 │  │   └─ source/                  # 书源插件化（M6 骨架 / M7 远程源）
-│  │       ├─ BookSource.kt        # 统一书源接口 + SourceContent（SingleFile/ChapteredNovel/ImagePages/ChapteredImagePages/RemoteMangaSnapshot）+ PagedBookSource/SourcePage/RemoteMangaSource
+│  │       ├─ BookSource.kt        # 统一书源接口 + SourceContent + PagedBookSource/RemoteMangaSource/AuthenticatableSource + SourceCapability
 │  │       ├─ SourceRegistry.kt    # 书源注册中心
 │  │       ├─ SourceImporter.kt    # 源内容 → ImportOrchestrator 落地 + 来源去重
 │  │       └─ remote/              # GutendexSource / SfacgSource / ChingWinSource / CopyMangaSource / ManwaYuSource / OpdsSource（M7/M7+ 远程源）
@@ -224,6 +224,7 @@ flowchart LR
 - [x] **M7++ CopyManga 应用内授权与内容接入** · 2026-06-24 · 设置页提供官方页面 WebView 登录入口，读取同源 `localStorage["user"]` 中的 token 并保存为 FileVault JSON 偏好；有授权时 CopyManga 导入作品/章节快照，阅读器按章节懒加载图片页；无授权或接口返回 `code=210` / `show_app=true` 时给出中文提示，不暴露 token、不整本下载图片
 - [x] **M7++ 中文在线漫画导入源** · 2026-06-24 · 参考本地 `/Users/asukaki/code/Daily/copymanga-copy20` 的 `tachiyomi-zh.manwayuplus` 规则，接入漫蛙2 `/api/cate`、`/api/search`、`/api/comic/{id}/chapters`、`/api/comic/image/{chapterId}`；发现页在线目录/搜索可持续更新，导入时输出 `RemoteMangaSnapshot`，书架只保存作品与章节快照；阅读器打开某章时才请求该章图片列表，具体图片字节在页面渲染时按页加载
 - [x] **M7++ 已导入在线漫画差量追更** · 2026-06-25 · 基于 `books.sourceId/sourceBookId` 和远程章节 `filePath`，书架长按在线漫画可手动“检查更新”；重新拉取 `RemoteMangaSnapshot` 后只追加缺失章节，并更新已有章节标题/页数/顺序，同时保留 `ChapterEntity.id` 以免破坏阅读进度和书签
+- [x] **M7++ Mihon 漫画 Source 契约吸收** · 2026-06-26 · 参考本地 `/Users/asukaki/code/Daily/mihon`，保留 KMP 内置源 / 手工 port adapter 路线，不接 Android APK extension 运行时；新增 `SourceCapability` 与 `AuthenticatableSource`，把分页目录、远程漫画、授权、导入、外链能力统一暴露给发现页/书架；CopyManga 通过授权能力预检，漫蛙2/青文等源由接口组合自动推导能力
 - [ ] **M7++ 在线漫画定时追更提醒** · 待办 · 复用手动追更的幂等更新函数，增加平台后台任务或前台启动时批量检查策略；需要先设计检查频率、网络条件、失败退避和用户通知入口
 - [ ] **（远期）M8 视频/动漫播放** · `expect VideoEngine`
 
@@ -275,6 +276,9 @@ flowchart LR
 | 2026-06-23 | 中文在线漫画源先接漫蛙2 | OPDS/自建库路径稳定但需要用户先建库，不符合“在线持续更新”的目标；本地 `copymanga-copy20` 中 `vomic漫+` 需要登录，`CopyManga` 详情/章节受官方限制，`漫蛙2+` 明确免登录且 API 为 JSON，因此优先落地 `ManwaYuSource` |
 | 2026-06-24 | 远程漫画导入改为书架快照，不下载章节图片 | 第一性原理上，“导入到书架”是建立本地索引，不应该复制远程漫画的全量图片资源；漫蛙2改为 `RemoteMangaSnapshot`，导入阶段只请求作品详情与章节目录并写入 `BookEntity/ChapterEntity`。`ChapterEntity.filePath` 对远程漫画表示源站章节 id，阅读器打开某章时通过 `RemoteMangaSource.loadRemoteMangaPages()` 请求该章图片列表，具体图片字节继续延迟到页面渲染时加载 |
 | 2026-06-24 | 远程漫画快照导入仍保留进度与打点 | 远程快照导入的耗时只应来自作品详情、章节目录和本地元数据写入；`ImportProgress` 用于暴露这些轻量阶段，若之后又出现长时间 loading，可以直接判断是否误回到了“导入时下载图片”的错误路径 |
+| 2026-06-26 | Mihon Source 生态只吸收契约，不接 APK extension 运行时 | Mihon 的核心收益是 `Source/SManga/SChapter/Page` 契约与 extension 分发，但 APK classloader、签名信任和 Android CookieManager 都是 Android-only；本项目 iOS 一等公民，因此 v1 只支持 KMP 内置源或手工 port adapter，不直接运行 Mihon/Tachiyomi extension APK |
+| 2026-06-26 | Mihon 模型映射到现有远程漫画快照 | `source + manga.url` 映射为 `sourceId + sourceBookId`，`SChapter.url` 映射为 `RemoteMangaChapter.id` 并继续存入 `ChapterEntity.filePath`，`Page.imageUrl/load` 映射为 `RemoteMangaPage.load`；不新增数据库字段，不在浏览列表阶段 upsert 非书架 manga，只在导入时建立本地书架快照 |
+| 2026-06-26 | 登录态按源声明，不做全局 CookieManager 复制 | CopyManga 继续使用官方 WebView 读取同源 token 并存入 FileVault JSON；后续登录源通过 `AuthenticatableSource` 暴露授权状态与中文提示。发现页导入前先做授权预检，避免把平台 cookie/token 细节扩散到 UI 或通用导入层 |
 | 2026-05-28 | M5 阅读历史按 30 分钟合并为一次会话 | 历史的核心语义是“连续阅读行为”而不是每次翻页；合并窗口可减少噪音，同时保留 startPage/endPage |
 | 2026-05-28 | M5 书架进度使用进入书架时的 progress 快照 | 避免阅读器内每次进度 upsert 都通过全量 `progress` Flow 触发书架列表重算；书架重新进入时读取最新进度即可 |
 | 2026-05-28 | M5 阅读器退出前 flush 未落库进度 | 翻页保存有 500ms debounce，返回或页面销毁前需要立即落库，避免快速退出丢失历史和进度 |

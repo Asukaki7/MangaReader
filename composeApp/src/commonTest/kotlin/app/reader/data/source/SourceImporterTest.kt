@@ -58,6 +58,21 @@ class SourceImporterTest {
         assertEquals("old", merge.chapters[1].filePath)
         assertEquals(1, merge.chapters[1].index)
     }
+
+    @Test
+    fun mergeRemoteMangaSnapshotReturnsEmptyWhenSourceHasNoValidChapters() {
+        val merge = mergeRemoteMangaSnapshotChapters(
+            bookId = "book",
+            existing = emptyList(),
+            snapshot = listOf(
+                SourceContent.RemoteMangaChapter(id = "", title = "无效章节", pageCountHint = 3),
+                SourceContent.RemoteMangaChapter(id = "chapter-a", title = "", pageCountHint = 5),
+            ),
+        )
+
+        assertEquals(0, merge.addedChapters)
+        assertEquals(emptyList(), merge.chapters)
+    }
 }
 
 private fun remoteChapter(

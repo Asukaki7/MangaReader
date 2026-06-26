@@ -4,11 +4,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.reader.data.importer.ImportPhase
 import app.reader.data.importer.ImportProgress
+import app.reader.data.source.AuthenticatableSource
 import app.reader.data.source.BookSource
 import app.reader.data.source.PagedBookSource
 import app.reader.data.source.SourceImporter
 import app.reader.data.source.SourcePage
 import app.reader.data.source.SourceRegistry
+import app.reader.data.source.SourceCapability
+import app.reader.data.source.sourceCapabilities
 import app.reader.domain.model.SourceBook
 import app.reader.domain.model.SourceKind
 import kotlinx.coroutines.CancellationException
@@ -28,6 +31,7 @@ data class SourceTab(
     val name: String,
     val kind: SourceKind,
     val supportsImport: Boolean,
+    val capabilities: Set<SourceCapability>,
 )
 
 /** 刚导入成功的本地书引用，供「立即阅读」按正确类型跳转阅读器。 */
@@ -83,7 +87,16 @@ class DiscoveryViewModel(
     private var feedbackSeq = 0L
 
     init {
-        val tabs = registry.all().map { SourceTab(it.id, it.name, it.kind, it.supportsImport) }
+        val tabs = registry.all().map { source ->
+            val capabilities = source.sourceCapabilities()
+            SourceTab(
+                id = source.id,
+                name = source.name,
+                kind = source.kind,
+                supportsImport = SourceCapability.IMPORT in capabilities,
+                capabilities = capabilities,
+            )
+        }
         _state.update {
             it.copy(sources = tabs, selectedSourceId = tabs.firstOrNull()?.id)
         }
@@ -181,16 +194,30 @@ class DiscoveryViewModel(
             }
             return
         }
-        _state.update {
-            it.copy(
-                importingBookId = book.id,
-                importProgress = ImportProgress(
-                    phase = ImportPhase.PREPARING,
-                    message = "正在准备导入《${book.title}》",
-                ),
-            )
-        }
         viewModelScope.launch {
+            val authSource = source as? AuthenticatableSource
+            if (authSource != null && !authSource.isAuthorized()) {
+                _state.update {
+                    it.copy(
+                        pendingFeedback = ImportFeedback(
+                            seq = feedbackSeq++,
+                            message = authSource.authorizationRequiredMessage,
+                            imported = null,
+                        ),
+                    )
+                }
+                return@launch
+            }
+
+            _state.update {
+                it.copy(
+                    importingBookId = book.id,
+                    importProgress = ImportProgress(
+                        phase = ImportPhase.PREPARING,
+                        message = "正在准备导入《${book.title}》",
+                    ),
+                )
+            }
             val outcome = runCatching {
                 importer.import(
                     book = book,

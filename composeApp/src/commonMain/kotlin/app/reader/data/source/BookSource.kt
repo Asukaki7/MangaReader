@@ -73,6 +73,39 @@ interface RemoteMangaSource : BookSource {
 }
 
 /**
+ * 需要登录态或授权态的书源。
+ *
+ * 契约只描述"当前是否具备授权"和"缺少授权时应该提示什么"；
+ * 具体 token、cookie 或 WebView 状态仍由各个源自己维护，避免把 Android CookieManager
+ * 之类的平台实现泄漏到 KMP 公共层。
+ */
+interface AuthenticatableSource : BookSource {
+    val authorizationRequiredMessage: String
+
+    suspend fun isAuthorized(): Boolean
+}
+
+/**
+ * 发现页与书架可以依赖的源能力，而不是反复通过类型判断散落业务规则。
+ */
+enum class SourceCapability {
+    /** 可导入到本地书架。 */
+    IMPORT,
+
+    /** 支持目录/搜索分页。 */
+    PAGED_CATALOG,
+
+    /** 远程漫画按章节取页列表、按页懒加载图片字节。 */
+    REMOTE_MANGA,
+
+    /** 导入或阅读前需要授权。 */
+    AUTH_REQUIRED,
+
+    /** 只提供正版/外部页面入口，不把正文或图片导入本地。 */
+    EXTERNAL_LINK_ONLY,
+}
+
+/**
  * 统一书源接口。
  *
  * 真实远程源、OPDS 源与正版外链入口都实现本接口并注册到 [SourceRegistry]；
@@ -109,4 +142,21 @@ data class SourcePage(
 interface PagedBookSource : BookSource {
     /** 加载一页；[query] 为空表示目录浏览；[nextToken] 为上一页返回的游标，null 表示首页。 */
     suspend fun loadPage(query: String, nextToken: String?): SourcePage
+}
+
+fun BookSource.sourceCapabilities(): Set<SourceCapability> = buildSet {
+    if (supportsImport) {
+        add(SourceCapability.IMPORT)
+    } else {
+        add(SourceCapability.EXTERNAL_LINK_ONLY)
+    }
+    if (this@sourceCapabilities is PagedBookSource) {
+        add(SourceCapability.PAGED_CATALOG)
+    }
+    if (this@sourceCapabilities is RemoteMangaSource) {
+        add(SourceCapability.REMOTE_MANGA)
+    }
+    if (this@sourceCapabilities is AuthenticatableSource) {
+        add(SourceCapability.AUTH_REQUIRED)
+    }
 }
