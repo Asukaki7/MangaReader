@@ -12,7 +12,6 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -73,7 +72,8 @@ class BaoziManhuaSourceTest {
 
         assertEquals(2, pages.size)
         assertEquals("page_0001.jpg", pages[0].fileName)
-        assertContentEquals("baozi-image-one".encodeToByteArray(), pages[0].load())
+        assertEquals("https://img.example.test/baozi-one.jpg", pages[0].request.url)
+        assertEquals("https://www.baozimh.com/", pages[0].request.headers[HttpHeaders.Referrer])
     }
 
     @Test
@@ -93,7 +93,8 @@ class BaoziManhuaSourceTest {
         assertEquals(1, pages.size)
         assertEquals("page_0001.jpg", pages[0].fileName)
         assertTrue(requestedPaths.any { it == "/baozimhapp/comic/chapter/baozi-100/1_2.html" })
-        assertContentEquals("baozi-image-three".encodeToByteArray(), pages[0].load())
+        assertEquals("https://img.example.test/baozi-three.jpg", pages[0].request.url)
+        assertEquals("https://www.baozimh.com/", pages[0].request.headers[HttpHeaders.Referrer])
     }
 }
 

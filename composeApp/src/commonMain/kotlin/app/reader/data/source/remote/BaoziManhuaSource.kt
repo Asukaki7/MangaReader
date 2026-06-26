@@ -1,6 +1,7 @@
 package app.reader.data.source.remote
 
 import app.reader.data.source.PagedBookSource
+import app.reader.data.source.RemoteMangaImageRequest
 import app.reader.data.source.RemoteMangaPage
 import app.reader.data.source.RemoteMangaSource
 import app.reader.data.source.SourceContent
@@ -11,7 +12,6 @@ import app.reader.domain.model.SourceKind
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
-import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.encodeURLQueryComponent
@@ -88,9 +88,7 @@ class BaoziManhuaSource(
             RemoteMangaPage(
                 id = "$sourceChapterId:${index + 1}",
                 fileName = baoziImageFileName(index, url),
-                load = {
-                    client.baoziImageGet(url).bodyAsBytes()
-                },
+                request = baoziImageRequest(url),
             )
         }
     }
@@ -198,11 +196,15 @@ private suspend fun HttpClient.baoziAppBypassGet(path: String) = get("$BAOZI_APP
     header("device-id", "BE2A.250530.026.F3")
 }
 
-private suspend fun HttpClient.baoziImageGet(url: String) = get(normalizeBaoziUrl(url)) {
-    header(HttpHeaders.Accept, "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
-    header(HttpHeaders.UserAgent, BAOZI_USER_AGENT)
-    header(HttpHeaders.Referrer, "$BAOZI_ORIGIN/")
-}
+private fun baoziImageRequest(url: String): RemoteMangaImageRequest =
+    RemoteMangaImageRequest(
+        url = normalizeBaoziUrl(url),
+        headers = mapOf(
+            HttpHeaders.Accept to "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+            HttpHeaders.UserAgent to BAOZI_USER_AGENT,
+            HttpHeaders.Referrer to "$BAOZI_ORIGIN/",
+        ),
+    )
 
 private fun parseBaoziSearchBooks(html: String): List<SourceBook> =
     BAOZI_CARD_ANCHOR_REGEX.findAll(html)

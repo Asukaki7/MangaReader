@@ -13,11 +13,13 @@ import app.reader.data.repository.OpdsPreferences
 import app.reader.data.repository.OpdsPreferencesRepository
 import app.reader.data.repository.SourceAuthPreferences
 import app.reader.data.repository.SourceAuthPreferencesRepository
+import app.reader.data.source.RemoteMangaImageLoader
 import app.reader.data.source.remote.VOMIC_MH_SOURCE_ID
 import app.reader.data.source.remote.VOMIC_MH_SOURCE_NAME
 import app.reader.data.source.remote.VomicMhAuthenticator
 import app.reader.domain.model.MangaReadingMode
 import app.reader.domain.model.NovelReaderTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,6 +34,7 @@ data class SettingsUiState(
     val sourceAuthPreferences: SourceAuthPreferences = SourceAuthPreferences(),
     val copyMangaAuthMessage: String? = null,
     val sourceAuthMessage: String? = null,
+    val remoteMangaCacheMessage: String? = null,
     val sourceAuthInProgress: Boolean = false,
 )
 
@@ -41,6 +44,7 @@ class SettingsViewModel(
     private val opdsPreferencesRepository: OpdsPreferencesRepository,
     private val copyMangaPreferencesRepository: CopyMangaPreferencesRepository,
     private val sourceAuthPreferencesRepository: SourceAuthPreferencesRepository,
+    private val remoteMangaImageLoader: RemoteMangaImageLoader,
     private val vomicMhAuthenticator: VomicMhAuthenticator,
 ) : ViewModel() {
 
@@ -211,5 +215,19 @@ class SettingsViewModel(
 
     fun clearSourceAuthMessage() {
         _state.update { it.copy(sourceAuthMessage = null) }
+    }
+
+    fun clearRemoteMangaCache() {
+        viewModelScope.launch {
+            val message = try {
+                remoteMangaImageLoader.clearCache()
+                "已清理漫画图片缓存"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                "漫画图片缓存清理失败，请稍后重试"
+            }
+            _state.update { it.copy(remoteMangaCacheMessage = message) }
+        }
     }
 }

@@ -1,6 +1,8 @@
 package app.reader.di
 
 import app.reader.data.source.SourceImporter
+import app.reader.data.source.RemoteMangaImageLoader
+import app.reader.data.source.RemoteMangaManifestRepository
 import app.reader.data.source.SourceRegistry
 import app.reader.data.source.remote.BaoziManhuaSource
 import app.reader.data.source.remote.ChingWinSource
@@ -47,4 +49,6 @@ val sourceModule = module {
         )
     }
     single { SourceImporter(get(), get()) }
+    single { RemoteMangaImageLoader(get(), get()) }
+    single { RemoteMangaManifestRepository(get()) }
 }

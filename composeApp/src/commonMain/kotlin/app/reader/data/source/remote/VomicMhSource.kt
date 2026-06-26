@@ -3,6 +3,7 @@ package app.reader.data.source.remote
 import app.reader.data.repository.SourceTokenProvider
 import app.reader.data.source.AuthenticatableSource
 import app.reader.data.source.PagedBookSource
+import app.reader.data.source.RemoteMangaImageRequest
 import app.reader.data.source.RemoteMangaPage
 import app.reader.data.source.RemoteMangaSource
 import app.reader.data.source.SourceContent
@@ -13,7 +14,6 @@ import app.reader.domain.model.SourceKind
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
-import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.encodeURLQueryComponent
@@ -123,9 +123,7 @@ class VomicMhSource(
             RemoteMangaPage(
                 id = "$chapterId:${index + 1}",
                 fileName = vomicImageFileName(index, url),
-                load = {
-                    client.vomicImageGet(url).bodyAsBytes()
-                },
+                request = vomicImageRequest(url),
             )
         }
     }
@@ -284,11 +282,15 @@ private suspend fun HttpClient.vomicApiGet(url: String, token: String? = null) =
     }
 }
 
-private suspend fun HttpClient.vomicImageGet(url: String) = get(url) {
-    header(HttpHeaders.Accept, "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
-    header(HttpHeaders.UserAgent, VOMIC_USER_AGENT)
-    header(HttpHeaders.Referrer, "$VOMIC_WEB_ORIGIN/")
-}
+private fun vomicImageRequest(url: String): RemoteMangaImageRequest =
+    RemoteMangaImageRequest(
+        url = url,
+        headers = mapOf(
+            HttpHeaders.Accept to "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+            HttpHeaders.UserAgent to VOMIC_USER_AGENT,
+            HttpHeaders.Referrer to "$VOMIC_WEB_ORIGIN/",
+        ),
+    )
 
 private fun vomicImageFileName(index: Int, url: String): String {
     val extension = url

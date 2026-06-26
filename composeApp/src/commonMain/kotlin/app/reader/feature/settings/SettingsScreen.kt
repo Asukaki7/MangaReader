@@ -239,6 +239,29 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
             )
             HorizontalDivider()
             ListItem(
+                headlineContent = { Text("缓存") },
+                supportingContent = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "清理远程漫画阅读时产生的图片与章节列表缓存；不会删除书架、阅读进度或授权信息。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedButton(onClick = viewModel::clearRemoteMangaCache) {
+                            Text("清理漫画图片缓存")
+                        }
+                        state.remoteMangaCacheMessage?.let { message ->
+                            Text(
+                                text = message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                },
+            )
+            HorizontalDivider()
+            ListItem(
                 headlineContent = { Text("关于") },
                 supportingContent = { Text("Reader · ${platform.name}") },
             )

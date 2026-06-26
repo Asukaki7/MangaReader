@@ -2,6 +2,7 @@ package app.reader.data.source
 
 import app.reader.domain.model.SourceBook
 import app.reader.domain.model.SourceKind
+import kotlinx.serialization.Serializable
 
 /**
  * 可落地为本地书籍的内容字节，按 **payload 形态** 建模（而非阅读类别）。
@@ -55,11 +56,19 @@ sealed interface SourceContent {
     )
 }
 
-/** 远程漫画某一页。图片字节只在页面真正渲染时通过 [load] 获取。 */
+/** 远程漫画图片请求。source 只声明 URL 与必要 header，不直接下载图片字节。 */
+@Serializable
+data class RemoteMangaImageRequest(
+    val url: String,
+    val headers: Map<String, String> = emptyMap(),
+)
+
+/** 远程漫画某一页。图片字节由阅读器侧统一缓存、预取和下载。 */
+@Serializable
 data class RemoteMangaPage(
     val id: String,
     val fileName: String,
-    val load: suspend () -> ByteArray,
+    val request: RemoteMangaImageRequest,
 )
 
 /**
@@ -67,6 +76,7 @@ data class RemoteMangaPage(
  *
  * 导入书架只写入 [SourceContent.RemoteMangaSnapshot]；阅读器打开某一章时调用
  * [loadRemoteMangaPages] 获取该章页列表，具体图片字节继续延迟到页面渲染时加载。
+ * 下载过程由阅读器侧统一处理，避免各个 source 重复实现缓存和并发控制。
  */
 interface RemoteMangaSource : BookSource {
     suspend fun loadRemoteMangaPages(sourceBookId: String, sourceChapterId: String): List<RemoteMangaPage>

@@ -1,6 +1,7 @@
 package app.reader.data.source.remote
 
 import app.reader.data.repository.CopyMangaTokenProvider
+import app.reader.data.source.RemoteMangaImageRequest
 import app.reader.data.source.AuthenticatableSource
 import app.reader.data.source.PagedBookSource
 import app.reader.data.source.RemoteMangaPage
@@ -13,7 +14,6 @@ import app.reader.domain.model.SourceKind
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
-import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.encodeURLQueryComponent
@@ -132,9 +132,7 @@ class CopyMangaSource(
             RemoteMangaPage(
                 id = "$chapterUuid:${page.order}",
                 fileName = imageFileName(sortedIndex, page.url),
-                load = {
-                    client.copyMangaImageGet(page.url).bodyAsBytes()
-                },
+                request = copyMangaImageRequest(page.url),
             )
         }
     }
@@ -380,11 +378,15 @@ private suspend fun HttpClient.copyMangaGet(url: String, token: String? = null) 
     }
 }
 
-private suspend fun HttpClient.copyMangaImageGet(url: String) = get(url) {
-    header(HttpHeaders.Accept, "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
-    header(HttpHeaders.UserAgent, COPY_MANGA_USER_AGENT)
-    header(HttpHeaders.Referrer, "$COPY_MANGA_WEB_ORIGIN/")
-}
+private fun copyMangaImageRequest(url: String): RemoteMangaImageRequest =
+    RemoteMangaImageRequest(
+        url = url,
+        headers = mapOf(
+            HttpHeaders.Accept to "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+            HttpHeaders.UserAgent to COPY_MANGA_USER_AGENT,
+            HttpHeaders.Referrer to "$COPY_MANGA_WEB_ORIGIN/",
+        ),
+    )
 
 private fun nextOffset(total: Int, limit: Int, offset: Int): String? {
     val safeLimit = limit.takeIf { it > 0 } ?: COPY_MANGA_PAGE_SIZE

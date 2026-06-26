@@ -1,6 +1,7 @@
 package app.reader.data.source.remote
 
 import app.reader.data.source.PagedBookSource
+import app.reader.data.source.RemoteMangaImageRequest
 import app.reader.data.source.RemoteMangaPage
 import app.reader.data.source.RemoteMangaSource
 import app.reader.data.source.SourceContent
@@ -13,7 +14,6 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
-import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -162,9 +162,7 @@ class ManwaYuSource(
             RemoteMangaPage(
                 id = "$chapterId:${index + 1}",
                 fileName = imageFileName(index, url),
-                load = {
-                    client.manwaImageGet(url, referer = "$MANWAYU_ORIGIN/comic/$comicId").bodyAsBytes()
-                },
+                request = manwaImageRequest(url, referer = "$MANWAYU_ORIGIN/comic/$comicId"),
             )
         }
     }
@@ -309,11 +307,15 @@ private suspend fun HttpClient.manwaPost(url: String, body: String) = post(url) 
     setBody(body)
 }
 
-private suspend fun HttpClient.manwaImageGet(url: String, referer: String) = get(url) {
-    header(HttpHeaders.Accept, "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
-    header(HttpHeaders.UserAgent, MANWAYU_USER_AGENT)
-    header(HttpHeaders.Referrer, referer)
-}
+private fun manwaImageRequest(url: String, referer: String): RemoteMangaImageRequest =
+    RemoteMangaImageRequest(
+        url = url,
+        headers = mapOf(
+            HttpHeaders.Accept to "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+            HttpHeaders.UserAgent to MANWAYU_USER_AGENT,
+            HttpHeaders.Referrer to referer,
+        ),
+    )
 
 private fun nextPageToken(page: Int, pageSize: Int, total: Int): String? =
     (page + 1).takeIf { page * pageSize < total }?.toString()

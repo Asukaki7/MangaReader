@@ -13,7 +13,6 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
@@ -103,7 +102,7 @@ class CopyMangaSourceTest {
     }
 
     @Test
-    fun loadRemoteMangaPagesSortsByWordsAndLoadsImageBytesLazily() = runTest {
+    fun loadRemoteMangaPagesSortsByWordsAndBuildsImageRequests() = runTest {
         var imageRequests = 0
         val source = CopyMangaSource(
             client = mockCopyMangaClient { path, _ ->
@@ -121,8 +120,9 @@ class CopyMangaSourceTest {
         assertEquals("chapter-1:1", pages[0].id)
         assertEquals("page_0001.jpg", pages[0].fileName)
         assertEquals(0, imageRequests)
-        assertContentEquals("image-one".encodeToByteArray(), pages[0].load())
-        assertEquals(1, imageRequests)
+        assertEquals("https://img.example.test/one.jpg", pages[0].request.url)
+        assertEquals("https://www.copy3000.com/", pages[0].request.headers[HttpHeaders.Referrer])
+        assertEquals(0, imageRequests)
     }
 
     @Test

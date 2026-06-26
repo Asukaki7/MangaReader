@@ -11,7 +11,6 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -52,14 +51,15 @@ class ManwaYuSourceTest {
     }
 
     @Test
-    fun loadRemoteMangaPagesLoadsOnlyRequestedChapterPages() = runTest {
+    fun loadRemoteMangaPagesBuildsImageRequestsWithoutDownloadingBytes() = runTest {
         val source = ManwaYuSource(mockManwaClient())
 
         val pages = source.loadRemoteMangaPages(sourceBookId = "1728", sourceChapterId = "95277")
 
         assertEquals(2, pages.size)
         assertEquals("page_0001.jpg", pages[0].fileName)
-        assertContentEquals("image-one".encodeToByteArray(), pages[0].load())
+        assertEquals("https://img.example.test/one.jpg", pages[0].request.url)
+        assertEquals("https://manwayu.cc/comic/1728", pages[0].request.headers[HttpHeaders.Referrer])
     }
 }
 

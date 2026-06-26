@@ -3,7 +3,7 @@
 > 本文件是项目的「架构北极星」。当上下文打满或新成员（含 AI Agent）介入时，先读这里。
 > 任何 PR 涉及【新增模块 / 新增 expect / 改变路由 / 改变表结构 / 引入新依赖】必须同步更新对应小节。
 
-最近更新：M8 计划——漫画阅读性能优化分支启动
+最近更新：M8 完成——远程漫画阅读缓存、预取与清理入口落地
 
 ---
 
@@ -11,7 +11,7 @@
 
 - 一款基于 Kotlin Multiplatform + Compose Multiplatform 的**漫画 / 小说 / 视频**三合一阅读器。
 - **iOS 一等公民**，Android 作为附赠端共享同一份 Compose UI。
-- 当前阶段：**先做漫画与小说**；视频/动漫播放（M8）远期。
+- 当前阶段：**先做漫画与小说**；视频/动漫播放（M9）远期。
 - 资源来源：**MVP 仅本地导入**（PDF / `.cbz/.zip` / 图片夹 / `.txt` / `.epub`）；远程刮削留作插件化接口预留，由 M6/M7 接入。
 
 支持平台矩阵：
@@ -39,7 +39,7 @@
 | 网络 | Ktor Client | 3.4.2 | M7 落地（Android OkHttp / iOS Darwin 引擎，引擎走平台依赖自动发现） |
 | 网络测试 | Ktor MockEngine | 3.4.2 | commonTest 覆盖远程源下载边界 |
 | 协程测试 | kotlinx-coroutines-test | 1.10.2 | commonTest 使用 `runTest` 验证 suspend 下载逻辑 |
-| 远程图片 | Coil 3 + coil-network-ktor3 | 3.0.4 | M7 接入网络封面 |
+| 远程图片 | Coil 3 + coil-network-ktor3 / Ktor + FileVault | 3.0.4 / 3.4.2 | 封面走 Coil；远程漫画正文图片 M8 走自建缓存、预取与并发去重 |
 | 压缩包 | okio + 自实现 ZIP | — | M1 落地 |
 | EPUB | 自实现轻量解析（计划） | — | M1 引入 |
 | AGP | Android Gradle Plugin | 8.11.2 | compileSdk 36 |
@@ -94,6 +94,8 @@ composeApp/src/
 │  │   │   └─ ReaderDeviceControlsRepository.kt # 阅读器常亮/亮度偏好（漫画小说共享、持久化）
 │  │   └─ source/                  # 书源插件化（M6 骨架 / M7 远程源）
 │  │       ├─ BookSource.kt        # 统一书源接口 + SourceContent + PagedBookSource/RemoteMangaSource/AuthenticatableSource + SourceCapability
+│  │       ├─ RemoteMangaImageLoader.kt # 远程漫画图片 Ktor 下载 + 内存 LRU + FileVault 磁盘缓存 + 同页并发去重
+│  │       ├─ RemoteMangaManifestRepository.kt # 远程漫画章节图片列表 FileVault JSON 缓存
 │  │       ├─ SourceRegistry.kt    # 书源注册中心
 │  │       ├─ SourceImporter.kt    # 源内容 → ImportOrchestrator 落地 + 来源去重
 │  │       └─ remote/              # GutendexSource / SfacgSource / ChingWinSource / CopyMangaSource / ManwaYuSource / VomicMhSource / BaoziManhuaSource / OpdsSource（M7/M7+ 远程源）
@@ -185,7 +187,7 @@ flowchart LR
 
 | 抽象 | 计划里程碑 | iOS | Android |
 |---|---|---|---|
-| `VideoEngine` | M8 | `AVPlayer` | ExoPlayer |
+| `VideoEngine` | M9 | `AVPlayer` | ExoPlayer |
 
 > M6 Source 插件化**未新增任何 expect/actual**：早期 Mock 源曾用 commonMain 打包资源验证闭环，M7++ 已移除；真实源继续复用 `ImportOrchestrator` 与 `SourceImporter` 落地或走正版外链。
 >
@@ -226,7 +228,7 @@ flowchart LR
 - [x] **M7++ 已导入在线漫画差量追更** · 2026-06-25 · 基于 `books.sourceId/sourceBookId` 和远程章节 `filePath`，书架长按在线漫画可手动“检查更新”；重新拉取 `RemoteMangaSnapshot` 后只追加缺失章节，并更新已有章节标题/页数/顺序，同时保留 `ChapterEntity.id` 以免破坏阅读进度和书签
 - [x] **M7++ Mihon 漫画 Source 契约吸收** · 2026-06-26 · 参考本地 `/Users/asukaki/code/Daily/mihon`，保留 KMP 内置源 / 手工 port adapter 路线，不接 Android APK extension 运行时；新增 `SourceCapability` 与 `AuthenticatableSource`，把分页目录、远程漫画、授权、导入、外链能力统一暴露给发现页/书架；CopyManga 通过授权能力预检，漫蛙2/青文等源由接口组合自动推导能力
 - [x] **M7++ copymanga-copy20 其他漫画站点 adapter** · 2026-06-26 · 继续参考本地 `/Users/asukaki/code/Daily/copymanga-copy20` 的 Tachiyomi 扩展反编译结果，新增 `vomic漫+` 与 `包子漫画+`：`vomic漫+` 按扩展的 `/pics/login` 账号密码登录流程换取 `Authorization: Bearer <token>`，设置页只提供登录/清除授权入口，公共层只保存 token、不保存账号密码；`包子漫画+` 使用 JSON 目录 + 网页章节页解析，必要时按扩展同款 app-bypass header 兜底最新章节图片；两者都输出 `RemoteMangaSnapshot`，导入阶段只写作品/章节快照，阅读时按章懒加载图片
-- [ ] **M8 漫画阅读性能优化** · 执行中 · 分支 `codex/manga-reader-performance`；导入仍只保存远程漫画章节快照，阅读阶段按收益顺序优化：①性能埋点与图片缓存/并发去重；②当前页前后窗口预取；③章节图片 manifest 缓存与下一章预热；④设置页清理远程图片缓存入口与弱网体验收口。验收以新漫画首章首图显示耗时、翻页等待时间、重复打开命中磁盘缓存、同页并发只发一次请求为核心指标
+- [x] **M8 漫画阅读性能优化** · 2026-06-26 · 分支 `codex/manga-reader-performance`；导入仍只保存远程漫画章节快照，阅读阶段落地 `RemoteMangaImageRequest` 契约、`RemoteMangaImageLoader` 内存 LRU/磁盘缓存/同页并发去重、章节 manifest FileVault JSON 缓存、横翻/竖滚/双页预取、章末下一章 manifest + 前 2 页预热，以及设置页“清理漫画图片缓存”入口；验证 `testDebugUnitTest`、`compileKotlinMetadata`、`compileKotlinIosSimulatorArm64` 与 `git diff --check`
 - [ ] **M7++ 在线漫画定时追更提醒** · 待办 · 复用手动追更的幂等更新函数，增加平台后台任务或前台启动时批量检查策略；需要先设计检查频率、网络条件、失败退避和用户通知入口
 - [ ] **（远期）M9 视频/动漫播放** · `expect VideoEngine`
 
@@ -279,10 +281,10 @@ flowchart LR
 | 2026-06-24 | 远程漫画导入改为书架快照，不下载章节图片 | 第一性原理上，“导入到书架”是建立本地索引，不应该复制远程漫画的全量图片资源；漫蛙2改为 `RemoteMangaSnapshot`，导入阶段只请求作品详情与章节目录并写入 `BookEntity/ChapterEntity`。`ChapterEntity.filePath` 对远程漫画表示源站章节 id，阅读器打开某章时通过 `RemoteMangaSource.loadRemoteMangaPages()` 请求该章图片列表，具体图片字节继续延迟到页面渲染时加载 |
 | 2026-06-24 | 远程漫画快照导入仍保留进度与打点 | 远程快照导入的耗时只应来自作品详情、章节目录和本地元数据写入；`ImportProgress` 用于暴露这些轻量阶段，若之后又出现长时间 loading，可以直接判断是否误回到了“导入时下载图片”的错误路径 |
 | 2026-06-26 | Mihon Source 生态只吸收契约，不接 APK extension 运行时 | Mihon 的核心收益是 `Source/SManga/SChapter/Page` 契约与 extension 分发，但 APK classloader、签名信任和 Android CookieManager 都是 Android-only；本项目 iOS 一等公民，因此 v1 只支持 KMP 内置源或手工 port adapter，不直接运行 Mihon/Tachiyomi extension APK |
-| 2026-06-26 | Mihon 模型映射到现有远程漫画快照 | `source + manga.url` 映射为 `sourceId + sourceBookId`，`SChapter.url` 映射为 `RemoteMangaChapter.id` 并继续存入 `ChapterEntity.filePath`，`Page.imageUrl/load` 映射为 `RemoteMangaPage.load`；不新增数据库字段，不在浏览列表阶段 upsert 非书架 manga，只在导入时建立本地书架快照 |
+| 2026-06-26 | Mihon 模型映射到现有远程漫画快照 | `source + manga.url` 映射为 `sourceId + sourceBookId`，`SChapter.url` 映射为 `RemoteMangaChapter.id` 并继续存入 `ChapterEntity.filePath`，`Page.imageUrl` 映射为 `RemoteMangaPage.request`；不新增数据库字段，不在浏览列表阶段 upsert 非书架 manga，只在导入时建立本地书架快照 |
 | 2026-06-26 | 登录态按源声明，不做全局 CookieManager 复制 | CopyManga 继续使用官方 WebView 读取同源 token 并存入 FileVault JSON；后续登录源通过 `AuthenticatableSource` 暴露授权状态与中文提示。发现页导入前先做授权预检，避免把平台 cookie/token 细节扩散到 UI 或通用导入层 |
 | 2026-06-26 | copymanga-copy20 其他站点按 adapter 移植，不运行 APK | `vomic漫+` 的扩展实际是账号登录换 Bearer token，公共层只保存 token，不保存账号密码；`包子漫画+` 没有用户 token 模型，按网页/API 结构解析并保留 app-bypass header 作为图片页兜底。两者继续复用 `sourceId + sourceBookId` 与 `RemoteMangaChapter.id -> ChapterEntity.filePath`，不新增数据库字段 |
-| 2026-06-26 | M8 远程漫画提速只发生在阅读阶段 | 第一性原理上，导入在线漫画是建立本地索引，不应该在导入阶段复制整章图片；本轮只把阅读阶段的 `RemoteMangaPage.load` 升级为可缓存的图片请求模型，通过 Ktor + FileVault 自建缓存、同页并发去重、预取和 manifest 缓存减少等待。暂不改 Room schema，不先切 Coil；Coil 重构作为后续可选 ADR |
+| 2026-06-26 | M8 远程漫画提速只发生在阅读阶段 | 第一性原理上，导入在线漫画是建立本地索引，不应该在导入阶段复制整章图片；本轮把阅读阶段的 `RemoteMangaPage.load` 升级为 `RemoteMangaPage.request`，source 只返回 URL/header，阅读器统一用 Ktor + FileVault 做图片缓存、同页并发去重、预取和 manifest 缓存。暂不改 Room schema，不先切 Coil；Coil 重构作为后续可选 ADR |
 | 2026-05-28 | M5 阅读历史按 30 分钟合并为一次会话 | 历史的核心语义是“连续阅读行为”而不是每次翻页；合并窗口可减少噪音，同时保留 startPage/endPage |
 | 2026-05-28 | M5 书架进度使用进入书架时的 progress 快照 | 避免阅读器内每次进度 upsert 都通过全量 `progress` Flow 触发书架列表重算；书架重新进入时读取最新进度即可 |
 | 2026-05-28 | M5 阅读器退出前 flush 未落库进度 | 翻页保存有 500ms debounce，返回或页面销毁前需要立即落库，避免快速退出丢失历史和进度 |

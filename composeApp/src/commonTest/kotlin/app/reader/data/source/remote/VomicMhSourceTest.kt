@@ -13,7 +13,6 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -84,7 +83,8 @@ class VomicMhSourceTest {
 
         assertEquals(2, pages.size)
         assertEquals("page_0001.jpg", pages[0].fileName)
-        assertContentEquals("vomic-image-one".encodeToByteArray(), pages[0].load())
+        assertEquals("https://img.example.test/vomic-one.jpg", pages[0].request.url)
+        assertEquals("https://vomicmh.com/", pages[0].request.headers[HttpHeaders.Referrer])
     }
 }
 
