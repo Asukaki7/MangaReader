@@ -20,6 +20,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -34,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.reader.data.repository.DownloadedMangaBook
 import app.reader.data.repository.MangaDownloadStatus
+import app.reader.designsystem.BriefSnackbarEffect
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -44,9 +47,12 @@ fun OfflineDownloadsScreen(
     val downloads by viewModel.downloads.collectAsState()
     val deleting by viewModel.deleting.collectAsState()
     val downloadTask by viewModel.downloadTask.collectAsState()
+    val feedback by viewModel.feedback.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
     var deleteBook by remember { mutableStateOf<DownloadedMangaBook?>(null) }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("离线下载") },
@@ -161,6 +167,12 @@ fun OfflineDownloadsScreen(
             }
         }
     }
+
+    BriefSnackbarEffect(
+        message = feedback,
+        hostState = snackbarHostState,
+        onConsumed = viewModel::consumeFeedback,
+    )
 
     deleteBook?.let { book ->
         AlertDialog(

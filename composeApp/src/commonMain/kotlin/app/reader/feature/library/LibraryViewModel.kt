@@ -47,6 +47,9 @@ class LibraryViewModel(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
+    private val _briefFeedback = MutableStateFlow<String?>(null)
+    val briefFeedback: StateFlow<String?> = _briefFeedback
+
     fun importFile(fileName: String, data: ByteArray) {
         viewModelScope.launch {
             _importing.value = true
@@ -100,7 +103,11 @@ class LibraryViewModel(
             if (chapters.isEmpty()) {
                 _error.value = "当前作品没有可缓存章节"
             } else {
-                _downloadSelection.value = RemoteMangaDownloadSelection(book, chapters)
+                _downloadSelection.value = RemoteMangaDownloadSelection(
+                    book = book,
+                    chapters = chapters,
+                    downloadedChapterIds = downloadRepository.downloadedChapterIds(book.id),
+                )
             }
         }
     }
@@ -110,15 +117,16 @@ class LibraryViewModel(
     }
 
     fun downloadChapters(book: Book, chapterIds: Set<String>) {
-        val chapters = _downloadSelection.value?.chapters
-            ?.filter { it.id in chapterIds }
+        val selection = _downloadSelection.value
+        val chapters = selection?.chapters
+            ?.filter { it.id in chapterIds && it.id !in selection.downloadedChapterIds }
             .orEmpty()
         if (chapters.isEmpty()) {
-            _error.value = "请至少选择一个章节"
+            _error.value = "请选择尚未缓存的章节"
             return
         }
         _downloadSelection.value = null
-        _error.value = when (downloadRepository.enqueueDownload(book, chapters)) {
+        _briefFeedback.value = when (downloadRepository.enqueueDownload(book, chapters)) {
             MangaDownloadEnqueueResult.STARTED -> "《${book.title}》已加入后台缓存"
             MangaDownloadEnqueueResult.ALREADY_RUNNING -> "已有漫画正在后台缓存，请稍后再试"
             MangaDownloadEnqueueResult.NO_CHAPTERS -> "请至少选择一个章节"
@@ -171,6 +179,10 @@ class LibraryViewModel(
         _error.value = null
     }
 
+    fun consumeBriefFeedback() {
+        _briefFeedback.value = null
+    }
+
     // 根据书籍类型判断打开方式
     fun isNovelType(book: Book): Boolean =
         book.type == BookType.TXT || book.type == BookType.EPUB
@@ -182,6 +194,7 @@ class LibraryViewModel(
 data class RemoteMangaDownloadSelection(
     val book: Book,
     val chapters: List<ChapterEntity>,
+    val downloadedChapterIds: Set<String>,
 )
 
 /** 从文件名列表中提取共同前缀作为书名 */

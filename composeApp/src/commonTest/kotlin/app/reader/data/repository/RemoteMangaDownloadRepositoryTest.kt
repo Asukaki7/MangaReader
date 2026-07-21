@@ -80,12 +80,31 @@ class RemoteMangaDownloadRepositoryTest {
         val downloaded = repository.observeDownloads().first().single()
         assertEquals(TEST_BOOK.id, downloaded.bookId)
         assertEquals(2, downloaded.chapters.single().pageCount)
+        assertEquals(setOf(TEST_CHAPTER.id), repository.downloadedChapterIds(TEST_BOOK.id))
         assertTrue(fileVault.paths().any { it.contains("page-1") })
 
         repository.deleteChapter(TEST_BOOK.id, TEST_CHAPTER.id)
 
         assertTrue(repository.observeDownloads().first().isEmpty())
         assertTrue(fileVault.paths().none { it.contains("chapter-1") })
+    }
+
+    @Test
+    fun completedChapterIsNotDownloadedAgain() = runTest {
+        val fileVault = FakeDownloadFileVault()
+        var requestCount = 0
+        val client = HttpClient(
+            MockEngine {
+                requestCount += 1
+                respond("image".encodeToByteArray(), HttpStatusCode.OK)
+            },
+        )
+        val repository = createRepository(fileVault, client)
+
+        repository.download(TEST_BOOK, listOf(TEST_CHAPTER))
+        repository.download(TEST_BOOK, listOf(TEST_CHAPTER))
+
+        assertEquals(2, requestCount)
     }
 
     @Test

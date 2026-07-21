@@ -134,14 +134,26 @@ class RemoteMangaDownloadRepository(
         emitAll(downloads.asStateFlow())
     }
 
+    suspend fun downloadedChapterIds(bookId: String): Set<String> {
+        ensureLoaded()
+        return downloads.value
+            .firstOrNull { it.bookId == bookId }
+            ?.chapters
+            .orEmpty()
+            .mapTo(mutableSetOf()) { it.chapterId }
+    }
+
     suspend fun download(book: Book, chapters: List<ChapterEntity>) {
         val sourceId = requireNotNull(book.sourceId) { "在线漫画缺少书源信息" }
         val sourceBookId = requireNotNull(book.sourceBookId) { "在线漫画缺少源作品信息" }
         val source = sourceRegistry.byId(sourceId) as? RemoteMangaSource
             ?: error("当前版本未注册这个在线漫画源")
         require(chapters.isNotEmpty()) { "请至少选择一个章节" }
+        val downloadedChapterIds = downloadedChapterIds(book.id)
+        val pendingChapters = chapters.filterNot { it.id in downloadedChapterIds }
+        if (pendingChapters.isEmpty()) return
 
-        chapters.sortedBy { it.index }.forEach { chapter ->
+        pendingChapters.sortedBy { it.index }.forEach { chapter ->
             val manifestKey = RemoteMangaManifestKey(sourceId, sourceBookId, chapter.filePath)
             val pages = manifestRepository.read(manifestKey)
                 ?: manifestRepository.refresh(manifestKey) {

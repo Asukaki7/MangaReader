@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import app.reader.core.PickerFileType
 import app.reader.core.rememberDocumentPickerLauncher
 import app.reader.core.rememberMultiDocumentPickerLauncher
+import app.reader.designsystem.BriefSnackbarEffect
 import app.reader.domain.model.Book
 import app.reader.feature.library.component.BookCoverCard
 
@@ -69,6 +70,7 @@ fun LibraryScreen(
     val downloadSelection by viewModel.downloadSelection.collectAsState()
     val downloadTask by viewModel.downloadTask.collectAsState()
     val error by viewModel.error.collectAsState()
+    val briefFeedback by viewModel.briefFeedback.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedBook by remember { mutableStateOf<Book?>(null) }
     var showMenu by remember { mutableStateOf(false) }
@@ -91,7 +93,12 @@ fun LibraryScreen(
         }
     }
 
-    // 显示错误
+    BriefSnackbarEffect(
+        message = briefFeedback,
+        hostState = snackbarHostState,
+        onConsumed = viewModel::consumeBriefFeedback,
+    )
+
     LaunchedEffect(error) {
         error?.let {
             snackbarHostState.showSnackbar(it)
@@ -283,6 +290,9 @@ fun LibraryScreen(
     }
 
     downloadSelection?.let { selection ->
+        val availableChapterIds = selection.chapters
+            .filterNot { it.id in selection.downloadedChapterIds }
+            .mapTo(mutableSetOf()) { it.id }
         var selectedChapterIds by remember(selection.book.id) {
             mutableStateOf(emptySet<String>())
         }
@@ -299,13 +309,14 @@ fun LibraryScreen(
                         modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
                     ) {
                         lazyItems(selection.chapters, key = { it.id }) { chapter ->
+                            val isDownloaded = chapter.id in selection.downloadedChapterIds
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Checkbox(
-                                    checked = chapter.id in selectedChapterIds,
-                                    enabled = true,
+                                    checked = isDownloaded || chapter.id in selectedChapterIds,
+                                    enabled = !isDownloaded,
                                     onCheckedChange = { checked ->
                                         selectedChapterIds = if (checked) {
                                             selectedChapterIds + chapter.id
@@ -314,7 +325,16 @@ fun LibraryScreen(
                                         }
                                     },
                                 )
-                                Text(chapter.title, modifier = Modifier.weight(1f))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(chapter.title)
+                                    if (isDownloaded) {
+                                        Text(
+                                            text = "已缓存",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -329,15 +349,15 @@ fun LibraryScreen(
                         Text("缓存所选")
                     }
                     TextButton(
-                        enabled = true,
+                        enabled = availableChapterIds.isNotEmpty(),
                         onClick = {
                             viewModel.downloadChapters(
                                 selection.book,
-                                selection.chapters.mapTo(mutableSetOf()) { it.id },
+                                availableChapterIds,
                             )
                         },
                     ) {
-                        Text("缓存整本")
+                        Text(if (availableChapterIds.isEmpty()) "已全部缓存" else "缓存整本")
                     }
                 }
             },
