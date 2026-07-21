@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import app.reader.core.ReaderDeviceEffect
 import app.reader.core.ReaderHapticType
 import app.reader.core.rememberReaderDeviceController
+import app.reader.data.source.RemoteMangaPage
 import app.reader.domain.model.MangaReadingMode
 import app.reader.feature.reader.component.ReaderRecoveryState
 import app.reader.feature.reader.manga.component.ReaderBottomBar
@@ -626,6 +627,7 @@ private fun MangaPage(
         state.remotePages.isNotEmpty() -> RemoteImagePage(
             viewModel = viewModel,
             pageIndex = pageIndex,
+            pageIdentity = state.currentChapterId to state.remotePages.getOrNull(pageIndex),
             modifier = modifier,
             contentScale = contentScale,
         )
@@ -645,13 +647,15 @@ private fun MangaPage(
 private fun RemoteImagePage(
     viewModel: MangaReaderViewModel,
     pageIndex: Int,
+    pageIdentity: Pair<String?, RemoteMangaPage?>,
     modifier: Modifier,
     contentScale: ContentScale,
 ) {
-    var renderAttempt by remember(pageIndex) { mutableStateOf(0) }
+    var renderAttempt by remember(pageIndex, pageIdentity) { mutableStateOf(0) }
     val renderState by produceState<RemotePageRenderState>(
         RemotePageRenderState.Loading,
         pageIndex,
+        pageIdentity,
         renderAttempt,
     ) {
         value = RemotePageRenderState.Loading

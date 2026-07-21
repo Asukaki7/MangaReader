@@ -96,6 +96,7 @@ class MangaReaderViewModel(
     private var latestBookmarks: List<ReaderBookmark> = emptyList()
     private var currentBook: Book? = null
     private var remotePrefetchJob: Job? = null
+    private var chapterLoadJob: Job? = null
     private val warmedNextChapterKeys = mutableSetOf<String>()
 
     // 记录需要恢复的初始页码，供 Screen 层读取一次
@@ -154,6 +155,7 @@ class MangaReaderViewModel(
 
     private fun loadBook() {
         viewModelScope.launch {
+            chapterLoadJob?.cancel()
             remotePrefetchJob?.cancel()
             warmedNextChapterKeys.clear()
             chapterEntities = emptyList()
@@ -412,7 +414,8 @@ class MangaReaderViewModel(
         chapter: ChapterEntity,
         manifestKey: RemoteMangaManifestKey,
     ) {
-        viewModelScope.launch {
+        chapterLoadJob?.cancel()
+        chapterLoadJob = viewModelScope.launch {
             val pages = try {
                 remoteManifestRepository.refresh(manifestKey) {
                     fetchRemoteChapterPages(book, chapter)
@@ -567,7 +570,8 @@ class MangaReaderViewModel(
         if (targetIndex !in chapterEntities.indices) return
         if (targetIndex == _state.value.currentChapterIndex) return
 
-        viewModelScope.launch {
+        chapterLoadJob?.cancel()
+        chapterLoadJob = viewModelScope.launch {
             val previousPage = _state.value.currentPage
             val book = currentBook ?: run {
                 showLoadError("找不到这本书")
@@ -744,6 +748,7 @@ class MangaReaderViewModel(
 
     override fun onCleared() {
         flushProgress()
+        chapterLoadJob?.cancel()
         remotePrefetchJob?.cancel()
         super.onCleared()
         pdfRenderer?.close()

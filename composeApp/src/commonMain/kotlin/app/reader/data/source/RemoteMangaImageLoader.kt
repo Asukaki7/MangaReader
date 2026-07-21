@@ -7,9 +7,12 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsBytes
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -43,6 +46,7 @@ class RemoteMangaImageLoader(
     private val maxMemoryEntries: Int = DEFAULT_MEMORY_CACHE_SIZE,
     maxConcurrentLoads: Int = DEFAULT_MAX_CONCURRENT_LOADS,
     private val decode: (ByteArray) -> ImageBitmap = { bytes -> bytes.decodeToImageBitmap() },
+    private val inFlightScope: CoroutineScope = CoroutineScope(SupervisorJob()),
 ) {
     private val mutex = Mutex()
     private val semaphore = Semaphore(maxConcurrentLoads.coerceAtLeast(1))
@@ -54,33 +58,35 @@ class RemoteMangaImageLoader(
         key: RemoteMangaImageCacheKey,
         request: RemoteMangaImageRequest,
         forceRefresh: Boolean = false,
-    ): ImageBitmap? = coroutineScope {
+    ): ImageBitmap? {
         val cachePath = key.relativePath
         if (!forceRefresh) {
-            memoryBitmap(cachePath)?.let { return@coroutineScope it }
+            memoryBitmap(cachePath)?.let { return it }
             diskBitmap(cachePath)?.let { bitmap ->
                 rememberBitmap(cachePath, bitmap)
-                return@coroutineScope bitmap
+                return bitmap
             }
         }
 
         val deferred = mutex.withLock {
-            inFlight[cachePath] ?: async {
+            inFlight[cachePath] ?: inFlightScope.async {
                 loadFromNetwork(cachePath, request)
                     ?: diskBitmap(cachePath)?.also { rememberBitmap(cachePath, it) }
-            }.also { inFlight[cachePath] = it }
-        }
-        try {
-            deferred.await()
-        } finally {
-            if (deferred.isCompleted) {
-                mutex.withLock {
-                    if (inFlight[cachePath] === deferred) {
-                        inFlight.remove(cachePath)
+            }.also { created ->
+                inFlight[cachePath] = created
+                created.invokeOnCompletion {
+                    // 去重任务由 loader 自己持有，调用方取消只停止等待，不应取消共享下载。
+                    inFlightScope.launch {
+                        mutex.withLock {
+                            if (inFlight[cachePath] === created) {
+                                inFlight.remove(cachePath)
+                            }
+                        }
                     }
                 }
             }
         }
+        return deferred.await()
     }
 
     suspend fun prefetch(key: RemoteMangaImageCacheKey, request: RemoteMangaImageRequest) {
@@ -96,6 +102,7 @@ class RemoteMangaImageLoader(
             pending
         }
         pendingLoads.forEach { it.cancel() }
+        pendingLoads.joinAll()
         fileVault.delete(REMOTE_CACHE_ROOT)
     }
 

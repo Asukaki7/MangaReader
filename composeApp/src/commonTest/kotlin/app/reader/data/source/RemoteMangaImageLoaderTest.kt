@@ -12,9 +12,12 @@ import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -84,6 +87,41 @@ class RemoteMangaImageLoaderTest {
             .awaitAll()
 
         assertEquals(5, bitmaps.filterNotNull().size)
+        assertEquals(1, requestCount)
+    }
+
+    @Test
+    fun cancellingPrefetchDoesNotCancelSharedForegroundLoad() = runTest {
+        val requestStarted = CompletableDeferred<Unit>()
+        val releaseResponse = CompletableDeferred<Unit>()
+        var requestCount = 0
+        val loader = RemoteMangaImageLoader(
+            client = HttpClient(
+                MockEngine {
+                    requestCount += 1
+                    requestStarted.complete(Unit)
+                    releaseResponse.await()
+                    respond(
+                        content = TEST_IMAGE_BYTES,
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, "image/jpeg"),
+                    )
+                },
+            ),
+            fileVault = FakeFileVault(),
+            decode = { FakeImageBitmap() },
+            inFlightScope = backgroundScope,
+        )
+
+        val prefetch = async { loader.prefetch(TEST_KEY, TEST_REQUEST) }
+        requestStarted.await()
+        val foreground = async { loader.load(TEST_KEY, TEST_REQUEST) }
+        yield()
+
+        prefetch.cancelAndJoin()
+        releaseResponse.complete(Unit)
+
+        assertNotNull(foreground.await())
         assertEquals(1, requestCount)
     }
 
