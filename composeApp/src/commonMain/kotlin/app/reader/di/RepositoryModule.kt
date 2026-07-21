@@ -9,6 +9,7 @@ import app.reader.data.repository.OpdsPreferencesRepository
 import app.reader.data.repository.ReaderDeviceControlsRepository
 import app.reader.data.repository.ReadingExperienceRepository
 import app.reader.data.repository.RemoteMangaDownloadRepository
+import app.reader.data.repository.RemoteMangaUpdateRepository
 import app.reader.data.repository.SourceAuthPreferencesRepository
 import app.reader.data.repository.SourceTokenProvider
 import org.koin.dsl.module
@@ -25,4 +26,5 @@ val repositoryModule = module {
     single { ReaderDeviceControlsRepository(get()) }
     single { ReadingExperienceRepository(get(), get()) }
     single { RemoteMangaDownloadRepository(get(), get(), get(), get()) }
+    single { RemoteMangaUpdateRepository(get(), get(), get()) }
 }

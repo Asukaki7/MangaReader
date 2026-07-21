@@ -9,12 +9,14 @@ import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.reader.designsystem.CoverCard
 import app.reader.feature.library.LibraryCover
@@ -25,6 +27,7 @@ import org.jetbrains.compose.resources.decodeToImageBitmap
 @Composable
 fun BookCoverCard(
     title: String,
+    updateNote: String? = null,
     coverPath: String?,
     loadLocalCover: suspend (String) -> ByteArray?,
     progress: Float,
@@ -36,6 +39,16 @@ fun BookCoverCard(
         elevation = 2.dp,
         modifier = modifier,
         footer = {
+            if (updateNote != null) {
+                Text(
+                    text = updateNote,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
             if (progress > 0f) {
                 LinearProgressIndicator(
                     progress = { progress },

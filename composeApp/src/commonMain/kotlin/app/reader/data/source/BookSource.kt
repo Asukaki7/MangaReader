@@ -82,6 +82,25 @@ interface RemoteMangaSource : BookSource {
     suspend fun loadRemoteMangaPages(sourceBookId: String, sourceChapterId: String): List<RemoteMangaPage>
 }
 
+/** 只包含更新提示所需的最新章节元数据，不包含章节目录或正文。 */
+data class RemoteMangaLatestChapter(
+    val id: String,
+    val title: String,
+)
+
+/**
+ * 支持轻量更新探测的远程漫画源。
+ *
+ * 实现必须使用单条最新章节元数据或等价的轻量接口，不能在这里调用 [BookSource.fetchContent]
+ * 或下载完整章节目录。书架依赖这个契约保证首帧之后的后台检查不会退化为整本更新。
+ */
+interface LightweightRemoteMangaUpdateSource : RemoteMangaSource {
+    suspend fun fetchLatestChapter(
+        sourceBookId: String,
+        localLatestChapterId: String,
+    ): RemoteMangaLatestChapter?
+}
+
 /**
  * 需要登录态或授权态的书源。
  *
@@ -113,6 +132,9 @@ enum class SourceCapability {
 
     /** 源站目录明确提供推荐、人气或热度顺序。 */
     RANKED_CATALOG,
+
+    /** 可通过轻量元数据接口探测最新章节，不拉取完整章节目录。 */
+    LIGHTWEIGHT_UPDATE_CHECK,
 
     /** 只提供正版/外部页面入口，不把正文或图片导入本地。 */
     EXTERNAL_LINK_ONLY,
@@ -183,5 +205,8 @@ fun BookSource.sourceCapabilities(): Set<SourceCapability> = buildSet {
     }
     if (this@sourceCapabilities is RankedCatalogSource) {
         add(SourceCapability.RANKED_CATALOG)
+    }
+    if (this@sourceCapabilities is LightweightRemoteMangaUpdateSource) {
+        add(SourceCapability.LIGHTWEIGHT_UPDATE_CHECK)
     }
 }

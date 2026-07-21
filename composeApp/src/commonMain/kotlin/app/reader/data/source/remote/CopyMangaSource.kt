@@ -3,8 +3,10 @@ package app.reader.data.source.remote
 import app.reader.data.repository.CopyMangaTokenProvider
 import app.reader.data.source.RemoteMangaImageRequest
 import app.reader.data.source.AuthenticatableSource
+import app.reader.data.source.LightweightRemoteMangaUpdateSource
 import app.reader.data.source.PagedBookSource
 import app.reader.data.source.RankedCatalogSource
+import app.reader.data.source.RemoteMangaLatestChapter
 import app.reader.data.source.RemoteMangaPage
 import app.reader.data.source.RemoteMangaSource
 import app.reader.data.source.SourceContent
@@ -42,7 +44,7 @@ private const val COPY_MANGA_USER_AGENT =
 class CopyMangaSource(
     private val client: HttpClient,
     private val tokenProvider: CopyMangaTokenProvider,
-) : PagedBookSource, RemoteMangaSource, AuthenticatableSource, RankedCatalogSource {
+) : PagedBookSource, LightweightRemoteMangaUpdateSource, AuthenticatableSource, RankedCatalogSource {
     override val id: String = "copymanga"
     override val name: String = "拷贝漫画"
     override val kind: SourceKind = SourceKind.MANGA
@@ -56,6 +58,27 @@ class CopyMangaSource(
 
     override suspend fun isAuthorized(): Boolean =
         tokenProvider.currentToken().trim().isNotBlank()
+
+    override suspend fun fetchLatestChapter(
+        sourceBookId: String,
+        localLatestChapterId: String,
+    ): RemoteMangaLatestChapter? {
+        val groupPath = localLatestChapterId.substringBefore('|').trim()
+        if (groupPath.isBlank() || groupPath == localLatestChapterId) return null
+        val token = requireCopyMangaToken()
+        val response = copyMangaJson.decodeFromString<CopyMangaApiResponse<CopyMangaChapterListResult>>(
+            client.copyMangaGet(
+                "$COPY_MANGA_API_ORIGIN/api/v3/comic/$sourceBookId/group/$groupPath/chapters" +
+                    "?limit=1&offset=0",
+                token = token,
+            ).bodyAsText(),
+        )
+        val chapter = response.requireResults().list.firstOrNull { it.uuid.isNotBlank() } ?: return null
+        return RemoteMangaLatestChapter(
+            id = "$groupPath|${chapter.uuid}",
+            title = chapter.name.trim().ifBlank { "未命名章节" },
+        )
+    }
 
     override suspend fun loadPage(query: String, nextToken: String?): SourcePage {
         val offset = nextToken?.toIntOrNull()?.coerceAtLeast(0) ?: 0

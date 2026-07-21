@@ -34,6 +34,35 @@ class CopyMangaSourceTest {
     }
 
     @Test
+    fun fetchLatestChapterOnlyRequestsSingleChapterMetadataEndpoint() = runTest {
+        val requestedPaths = mutableListOf<String>()
+        val source = CopyMangaSource(
+            client = mockCopyMangaClient { path, _ -> requestedPaths += path },
+            tokenProvider = TestTokenProvider("reader-token"),
+        )
+
+        val latest = source.fetchLatestChapter(
+            sourceBookId = "demo",
+            localLatestChapterId = "default|chapter-1",
+        )
+
+        assertEquals("default|chapter-2", latest?.id)
+        assertEquals("第二话", latest?.title)
+        assertEquals(listOf("/api/v3/comic/demo/group/default/chapters"), requestedPaths)
+        assertTrue(requestedPaths.none { it.contains("comic2") || it.contains("chapter2") })
+    }
+
+    @Test
+    fun fetchLatestChapterSkipsLegacyChapterIdWithoutGroup() = runTest {
+        val source = CopyMangaSource(
+            client = mockCopyMangaClient { path, _ -> error("无分组章节标识不应请求网络：$path") },
+            tokenProvider = TestTokenProvider("reader-token"),
+        )
+
+        assertNull(source.fetchLatestChapter("demo", "legacy-chapter"))
+    }
+
+    @Test
     fun fetchContentBuildsSnapshotFromDefaultGroupWithoutRequestingImages() = runTest {
         val requestedPaths = mutableListOf<String>()
         val requestedAuthHeaders = mutableListOf<String?>()

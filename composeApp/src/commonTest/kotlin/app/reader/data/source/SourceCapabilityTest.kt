@@ -34,6 +34,7 @@ class SourceCapabilityTest {
                 SourceCapability.REMOTE_MANGA,
                 SourceCapability.AUTH_REQUIRED,
                 SourceCapability.RANKED_CATALOG,
+                SourceCapability.LIGHTWEIGHT_UPDATE_CHECK,
             ),
             source.sourceCapabilities(),
         )

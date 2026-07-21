@@ -9,6 +9,7 @@ import app.reader.data.repository.BookRepository
 import app.reader.data.repository.MangaDownloadEnqueueResult
 import app.reader.data.repository.MangaDownloadTaskState
 import app.reader.data.repository.RemoteMangaDownloadRepository
+import app.reader.data.repository.RemoteMangaUpdateRepository
 import app.reader.data.db.entity.ChapterEntity
 import app.reader.data.source.RemoteMangaSource
 import app.reader.data.source.SourceImporter
@@ -28,6 +29,7 @@ class LibraryViewModel(
     private val sourceImporter: SourceImporter,
     private val fileVault: FileVault,
     private val downloadRepository: RemoteMangaDownloadRepository,
+    private val updateRepository: RemoteMangaUpdateRepository,
 ) : ViewModel() {
 
     val books: StateFlow<List<Book>> = repository.observeAllBooks()
@@ -43,6 +45,8 @@ class LibraryViewModel(
     val downloadSelection: StateFlow<RemoteMangaDownloadSelection?> = _downloadSelection
 
     val downloadTask: StateFlow<MangaDownloadTaskState?> = downloadRepository.taskState
+
+    val updateNotes = updateRepository.notes
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
@@ -88,6 +92,7 @@ class LibraryViewModel(
         viewModelScope.launch {
             // 删除文件和数据库记录
             downloadRepository.deleteBook(bookId)
+            updateRepository.clear(bookId)
             fileVault.delete(bookId)
             repository.deleteBook(bookId)
         }
@@ -154,6 +159,7 @@ class LibraryViewModel(
             )
             result.fold(
                 onSuccess = { update ->
+                    updateRepository.clear(book.id)
                     _error.value = if (update.addedChapters > 0) {
                         "《${book.title}》已追加 ${update.addedChapters} 个新章节"
                     } else {
@@ -174,6 +180,11 @@ class LibraryViewModel(
             !book.sourceBookId.isNullOrBlank()
 
     fun canDownload(book: Book): Boolean = canCheckUpdates(book)
+
+    /** 页面首帧只消费本地 books；Repository 会延迟后在应用级后台 Scope 中探测。 */
+    fun onLibraryOpened(books: List<Book>) {
+        updateRepository.enqueueCheck(books)
+    }
 
     fun clearError() {
         _error.value = null

@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import app.reader.core.PickerFileType
 import app.reader.core.rememberDocumentPickerLauncher
 import app.reader.core.rememberMultiDocumentPickerLauncher
+import app.reader.data.importer.currentTimeMillis
 import app.reader.designsystem.BriefSnackbarEffect
 import app.reader.domain.model.Book
 import app.reader.feature.library.component.BookCoverCard
@@ -69,6 +70,7 @@ fun LibraryScreen(
     val updatingBookId by viewModel.updatingBookId.collectAsState()
     val downloadSelection by viewModel.downloadSelection.collectAsState()
     val downloadTask by viewModel.downloadTask.collectAsState()
+    val updateNotes by viewModel.updateNotes.collectAsState()
     val error by viewModel.error.collectAsState()
     val briefFeedback by viewModel.briefFeedback.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -98,6 +100,10 @@ fun LibraryScreen(
         hostState = snackbarHostState,
         onConsumed = viewModel::consumeBriefFeedback,
     )
+
+    LaunchedEffect(books) {
+        if (books.isNotEmpty()) viewModel.onLibraryOpened(books)
+    }
 
     LaunchedEffect(error) {
         error?.let {
@@ -206,6 +212,10 @@ fun LibraryScreen(
                 gridItems(books, key = { it.id }) { book ->
                     BookCoverCard(
                         title = book.title,
+                        updateNote = updateNotes[book.id]?.let { note ->
+                            "最新章节 ${note.latestChapterTitle} · " +
+                                "${formatUpdateDetectedTime(note.detectedAt)}发现更新"
+                        },
                         coverPath = book.coverPath,
                         loadLocalCover = viewModel::loadCoverBytes,
                         progress = if (book.totalPages > 0) {
@@ -367,5 +377,18 @@ fun LibraryScreen(
                 }
             },
         )
+    }
+}
+
+private fun formatUpdateDetectedTime(detectedAt: Long): String {
+    val elapsed = (currentTimeMillis() - detectedAt).coerceAtLeast(0L)
+    val minute = 60_000L
+    val hour = 60 * minute
+    val day = 24 * hour
+    return when {
+        elapsed < minute -> "刚刚"
+        elapsed < hour -> "${elapsed / minute} 分钟前"
+        elapsed < day -> "${elapsed / hour} 小时前"
+        else -> "${elapsed / day} 天前"
     }
 }
