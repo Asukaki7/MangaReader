@@ -126,6 +126,7 @@ private fun ReaderNavHost(
                 viewModel = viewModel,
                 onOpenManga = { id -> navController.navigate(MangaReaderRoute(id)) },
                 onOpenNovel = { id -> navController.navigate(NovelReaderRoute(id)) },
+                onOpenOfflineDownloads = { navController.navigate(OfflineDownloadsRoute) },
             )
         }
         composable<DiscoveryRoute> {

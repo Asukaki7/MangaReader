@@ -14,6 +14,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -32,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.reader.data.repository.DownloadedMangaBook
+import app.reader.data.repository.MangaDownloadStatus
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -41,6 +43,7 @@ fun OfflineDownloadsScreen(
 ) {
     val downloads by viewModel.downloads.collectAsState()
     val deleting by viewModel.deleting.collectAsState()
+    val downloadTask by viewModel.downloadTask.collectAsState()
     var deleteBook by remember { mutableStateOf<DownloadedMangaBook?>(null) }
 
     Scaffold(
@@ -55,7 +58,8 @@ fun OfflineDownloadsScreen(
             )
         },
     ) { padding ->
-        if (downloads.isEmpty()) {
+        val visibleTask = downloadTask?.takeUnless { it.status == MangaDownloadStatus.SUCCEEDED }
+        if (downloads.isEmpty() && visibleTask == null) {
             Box(
                 modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
                 contentAlignment = Alignment.Center,
@@ -74,13 +78,57 @@ fun OfflineDownloadsScreen(
             }
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize().padding(padding)) {
+                downloadTask?.takeIf { it.isRunning }?.let { task ->
+                    item(key = "active-download") {
+                        ListItem(
+                            headlineContent = { Text("正在后台缓存《${task.bookTitle}》") },
+                            supportingContent = {
+                                Text(
+                                    buildString {
+                                        append("章节 ${task.completedChapters}/${task.totalChapters}")
+                                        task.currentChapterTitle?.let { append(" · $it") }
+                                        if (task.totalPages > 0) {
+                                            append(" · ${task.completedPages}/${task.totalPages} 页")
+                                        }
+                                    },
+                                )
+                            },
+                            trailingContent = {
+                                if (task.totalPages > 0) {
+                                    CircularProgressIndicator(
+                                        progress = {
+                                            task.completedPages.toFloat() / task.totalPages
+                                        },
+                                    )
+                                } else {
+                                    CircularProgressIndicator()
+                                }
+                            },
+                        )
+                        HorizontalDivider()
+                    }
+                }
+                downloadTask?.takeIf { it.status == MangaDownloadStatus.FAILED }?.let { task ->
+                    item(key = "failed-download") {
+                        ListItem(
+                            headlineContent = { Text("《${task.bookTitle}》缓存失败") },
+                            supportingContent = {
+                                Text(task.errorMessage ?: "请返回书架后重试")
+                            },
+                        )
+                        HorizontalDivider()
+                    }
+                }
                 downloads.forEach { book ->
                     item(key = "book-${book.bookId}") {
                         ListItem(
                             headlineContent = { Text(book.title) },
                             supportingContent = { Text("已下载 ${book.chapters.size} 个章节") },
                             trailingContent = {
-                                TextButton(enabled = !deleting, onClick = { deleteBook = book }) {
+                                TextButton(
+                                    enabled = !deleting && downloadTask?.isRunning != true,
+                                    onClick = { deleteBook = book },
+                                ) {
                                     Text("删除整本", color = MaterialTheme.colorScheme.error)
                                 }
                             },
@@ -101,7 +149,7 @@ fun OfflineDownloadsScreen(
                                 )
                             }
                             TextButton(
-                                enabled = !deleting,
+                                enabled = !deleting && downloadTask?.isRunning != true,
                                 onClick = { viewModel.deleteChapter(book.bookId, chapter.chapterId) },
                             ) {
                                 Text("删除")

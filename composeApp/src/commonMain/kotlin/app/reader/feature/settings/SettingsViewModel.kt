@@ -36,6 +36,7 @@ data class SettingsUiState(
     val sourceAuthMessage: String? = null,
     val remoteMangaCacheMessage: String? = null,
     val sourceAuthInProgress: Boolean = false,
+    val remoteMangaDownloadInProgress: Boolean = false,
 )
 
 class SettingsViewModel(
@@ -75,6 +76,11 @@ class SettingsViewModel(
         viewModelScope.launch {
             sourceAuthPreferencesRepository.observePreferences().collect { preferences ->
                 _state.update { it.copy(sourceAuthPreferences = preferences) }
+            }
+        }
+        viewModelScope.launch {
+            remoteMangaDownloadRepository.taskState.collect { task ->
+                _state.update { it.copy(remoteMangaDownloadInProgress = task?.isRunning == true) }
             }
         }
     }
@@ -224,8 +230,8 @@ class SettingsViewModel(
                 "已清理漫画图片缓存与离线下载"
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                "漫画图片缓存清理失败，请稍后重试"
+            } catch (e: Exception) {
+                e.message ?: "漫画图片缓存清理失败，请稍后重试"
             }
             _state.update { it.copy(remoteMangaCacheMessage = message) }
         }

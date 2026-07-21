@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items as lazyItems
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Checkbox
@@ -37,6 +38,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -59,13 +61,13 @@ fun LibraryScreen(
     viewModel: LibraryViewModel,
     onOpenManga: (String) -> Unit,
     onOpenNovel: (String) -> Unit,
+    onOpenOfflineDownloads: () -> Unit,
 ) {
     val books by viewModel.books.collectAsState()
     val importing by viewModel.importing.collectAsState()
     val updatingBookId by viewModel.updatingBookId.collectAsState()
     val downloadSelection by viewModel.downloadSelection.collectAsState()
-    val downloadingBookId by viewModel.downloadingBookId.collectAsState()
-    val downloadProgress by viewModel.downloadProgress.collectAsState()
+    val downloadTask by viewModel.downloadTask.collectAsState()
     val error by viewModel.error.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedBook by remember { mutableStateOf<Book?>(null) }
@@ -99,7 +101,26 @@ fun LibraryScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text("书架") })
+            TopAppBar(
+                title = { Text("书架") },
+                actions = {
+                    if (downloadTask?.isRunning == true) {
+                        IconButton(onClick = onOpenOfflineDownloads) {
+                            Box(contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.fillMaxSize(0.82f),
+                                    strokeWidth = 2.dp,
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.Downloading,
+                                    contentDescription = "正在后台缓存，点击查看",
+                                    modifier = Modifier.padding(8.dp),
+                                )
+                            }
+                        }
+                    }
+                },
+            )
         },
         floatingActionButton = {
             Box {
@@ -232,7 +253,7 @@ fun LibraryScreen(
                         }
                         if (canDownload) {
                             TextButton(
-                                enabled = downloadingBookId == null,
+                                enabled = downloadTask?.isRunning != true,
                                 onClick = {
                                     viewModel.prepareOfflineDownload(book)
                                     selectedBook = null
@@ -242,10 +263,13 @@ fun LibraryScreen(
                             }
                         }
                     }
-                    TextButton(onClick = {
-                        viewModel.deleteBook(book.id)
-                        selectedBook = null
-                    }) {
+                    TextButton(
+                        enabled = downloadTask?.isRunning != true || downloadTask?.bookId != book.id,
+                        onClick = {
+                            viewModel.deleteBook(book.id)
+                            selectedBook = null
+                        },
+                    ) {
                         Text("删除", color = MaterialTheme.colorScheme.error)
                     }
                 }
@@ -262,19 +286,13 @@ fun LibraryScreen(
         var selectedChapterIds by remember(selection.book.id) {
             mutableStateOf(emptySet<String>())
         }
-        val isDownloading = downloadingBookId == selection.book.id
         AlertDialog(
             onDismissRequest = viewModel::dismissOfflineDownload,
             title = { Text("缓存《${selection.book.title}》") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = if (isDownloading && downloadProgress != null) {
-                            val progress = downloadProgress!!
-                            "正在下载 ${progress.chapterTitle}：${progress.completedPages}/${progress.totalPages} 页"
-                        } else {
-                            "选择要离线阅读的章节，或直接缓存整本。"
-                        },
+                        text = "选择要离线阅读的章节，或直接缓存整本。任务开始后会转入后台执行。",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     LazyColumn(
@@ -287,7 +305,7 @@ fun LibraryScreen(
                             ) {
                                 Checkbox(
                                     checked = chapter.id in selectedChapterIds,
-                                    enabled = !isDownloading,
+                                    enabled = true,
                                     onCheckedChange = { checked ->
                                         selectedChapterIds = if (checked) {
                                             selectedChapterIds + chapter.id
@@ -305,13 +323,13 @@ fun LibraryScreen(
             confirmButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(
-                        enabled = !isDownloading && selectedChapterIds.isNotEmpty(),
+                        enabled = selectedChapterIds.isNotEmpty(),
                         onClick = { viewModel.downloadChapters(selection.book, selectedChapterIds) },
                     ) {
                         Text("缓存所选")
                     }
                     TextButton(
-                        enabled = !isDownloading,
+                        enabled = true,
                         onClick = {
                             viewModel.downloadChapters(
                                 selection.book,
@@ -324,7 +342,7 @@ fun LibraryScreen(
                 }
             },
             dismissButton = {
-                TextButton(enabled = !isDownloading, onClick = viewModel::dismissOfflineDownload) {
+                TextButton(onClick = viewModel::dismissOfflineDownload) {
                     Text("取消")
                 }
             },

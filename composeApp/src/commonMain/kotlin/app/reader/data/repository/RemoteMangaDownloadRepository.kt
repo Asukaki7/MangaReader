@@ -11,11 +11,16 @@ import app.reader.data.source.RemoteMangaSource
 import app.reader.data.source.SourceRegistry
 import app.reader.domain.model.Book
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
@@ -49,12 +54,32 @@ private data class RemoteMangaDownloadIndex(
     val books: List<DownloadedMangaBook> = emptyList(),
 )
 
-data class MangaDownloadProgress(
+enum class MangaDownloadStatus {
+    RUNNING,
+    SUCCEEDED,
+    FAILED,
+}
+
+data class MangaDownloadTaskState(
     val bookId: String,
-    val chapterTitle: String,
-    val completedPages: Int,
-    val totalPages: Int,
-)
+    val bookTitle: String,
+    val totalChapters: Int,
+    val completedChapters: Int = 0,
+    val currentChapterTitle: String? = null,
+    val completedPages: Int = 0,
+    val totalPages: Int = 0,
+    val status: MangaDownloadStatus = MangaDownloadStatus.RUNNING,
+    val errorMessage: String? = null,
+) {
+    val isRunning: Boolean
+        get() = status == MangaDownloadStatus.RUNNING
+}
+
+enum class MangaDownloadEnqueueResult {
+    STARTED,
+    ALREADY_RUNNING,
+    NO_CHAPTERS,
+}
 
 /** 远程漫画主动下载与完整性索引。索引只记录完整下载成功的章节。 */
 class RemoteMangaDownloadRepository(
@@ -62,14 +87,47 @@ class RemoteMangaDownloadRepository(
     private val imageLoader: RemoteMangaImageLoader,
     private val manifestRepository: RemoteMangaManifestRepository,
     private val sourceRegistry: SourceRegistry,
+    private val backgroundScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
     private val mutex = Mutex()
     private val downloads = MutableStateFlow<List<DownloadedMangaBook>>(emptyList())
-    private val _progress = MutableStateFlow<MangaDownloadProgress?>(null)
+    private val _taskState = MutableStateFlow<MangaDownloadTaskState?>(null)
+    private var backgroundJob: Job? = null
     private var loaded = false
 
-    val progress = _progress.asStateFlow()
+    val taskState = _taskState.asStateFlow()
+
+    /**
+     * 把下载交给应用级仓库持有的 Scope。调用方可以立即关闭页面，任务不会随 ViewModel 销毁。
+     */
+    fun enqueueDownload(book: Book, chapters: List<ChapterEntity>): MangaDownloadEnqueueResult {
+        if (backgroundJob?.isActive == true) return MangaDownloadEnqueueResult.ALREADY_RUNNING
+        if (chapters.isEmpty()) return MangaDownloadEnqueueResult.NO_CHAPTERS
+
+        _taskState.value = MangaDownloadTaskState(
+            bookId = book.id,
+            bookTitle = book.title,
+            totalChapters = chapters.size,
+        )
+        backgroundJob = backgroundScope.launch {
+            try {
+                download(book, chapters)
+                _taskState.value = _taskState.value?.copy(
+                    completedChapters = chapters.size,
+                    status = MangaDownloadStatus.SUCCEEDED,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _taskState.value = _taskState.value?.copy(
+                    status = MangaDownloadStatus.FAILED,
+                    errorMessage = e.message ?: "离线缓存失败，请稍后重试",
+                )
+            }
+        }
+        return MangaDownloadEnqueueResult.STARTED
+    }
 
     fun observeDownloads(): Flow<List<DownloadedMangaBook>> = flow {
         ensureLoaded()
@@ -83,42 +141,44 @@ class RemoteMangaDownloadRepository(
             ?: error("当前版本未注册这个在线漫画源")
         require(chapters.isNotEmpty()) { "请至少选择一个章节" }
 
-        try {
-            chapters.sortedBy { it.index }.forEach { chapter ->
-                val manifestKey = RemoteMangaManifestKey(sourceId, sourceBookId, chapter.filePath)
-                val pages = manifestRepository.read(manifestKey)
-                    ?: manifestRepository.refresh(manifestKey) {
-                        source.loadRemoteMangaPages(sourceBookId, chapter.filePath)
-                    }
-                require(pages.isNotEmpty()) { "《${chapter.title}》没有可下载页面" }
-
-                pages.forEachIndexed { pageIndex, page ->
-                    _progress.value = MangaDownloadProgress(
-                        bookId = book.id,
-                        chapterTitle = chapter.title,
-                        completedPages = pageIndex,
-                        totalPages = pages.size,
-                    )
-                    val succeeded = imageLoader.download(
-                        key = RemoteMangaImageCacheKey(
-                            sourceId = sourceId,
-                            sourceBookId = sourceBookId,
-                            chapterId = chapter.filePath,
-                            pageId = page.id,
-                            fileName = page.fileName,
-                        ),
-                        request = page.request,
-                    )
-                    check(succeeded) { "《${chapter.title}》第 ${pageIndex + 1} 页下载失败" }
+        chapters.sortedBy { it.index }.forEach { chapter ->
+            val manifestKey = RemoteMangaManifestKey(sourceId, sourceBookId, chapter.filePath)
+            val pages = manifestRepository.read(manifestKey)
+                ?: manifestRepository.refresh(manifestKey) {
+                    source.loadRemoteMangaPages(sourceBookId, chapter.filePath)
                 }
-                recordCompletedChapter(book, chapter, pages.size)
+            require(pages.isNotEmpty()) { "《${chapter.title}》没有可下载页面" }
+
+            pages.forEachIndexed { pageIndex, page ->
+                _taskState.value = _taskState.value?.copy(
+                    currentChapterTitle = chapter.title,
+                    completedPages = pageIndex,
+                    totalPages = pages.size,
+                )
+                val succeeded = imageLoader.download(
+                    key = RemoteMangaImageCacheKey(
+                        sourceId = sourceId,
+                        sourceBookId = sourceBookId,
+                        chapterId = chapter.filePath,
+                        pageId = page.id,
+                        fileName = page.fileName,
+                    ),
+                    request = page.request,
+                )
+                check(succeeded) { "《${chapter.title}》第 ${pageIndex + 1} 页下载失败" }
+                _taskState.value = _taskState.value?.copy(completedPages = pageIndex + 1)
             }
-        } finally {
-            _progress.value = null
+            recordCompletedChapter(book, chapter, pages.size)
+            _taskState.value = _taskState.value?.copy(
+                completedChapters = (_taskState.value?.completedChapters ?: 0) + 1,
+                completedPages = pages.size,
+                totalPages = pages.size,
+            )
         }
     }
 
     suspend fun deleteChapter(bookId: String, chapterId: String) {
+        ensureBookIsNotDownloading(bookId)
         ensureLoaded()
         val book = downloads.value.firstOrNull { it.bookId == bookId } ?: return
         val chapter = book.chapters.firstOrNull { it.chapterId == chapterId } ?: return
@@ -134,6 +194,7 @@ class RemoteMangaDownloadRepository(
     }
 
     suspend fun deleteBook(bookId: String) {
+        ensureBookIsNotDownloading(bookId)
         ensureLoaded()
         val book = downloads.value.firstOrNull { it.bookId == bookId } ?: return
         imageLoader.deleteBook(book.sourceId, book.sourceBookId)
@@ -142,8 +203,16 @@ class RemoteMangaDownloadRepository(
     }
 
     suspend fun clearAll() {
+        check(_taskState.value?.isRunning != true) { "后台缓存进行中，请完成后再清理" }
         imageLoader.clearCache()
         updateIndex { emptyList() }
+    }
+
+    private fun ensureBookIsNotDownloading(bookId: String) {
+        val task = _taskState.value
+        check(task?.isRunning != true || task.bookId != bookId) {
+            "《${task?.bookTitle.orEmpty()}》正在后台缓存，请完成后再删除"
+        }
     }
 
     private suspend fun recordCompletedChapter(book: Book, chapter: ChapterEntity, pageCount: Int) {

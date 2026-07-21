@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.reader.data.repository.DownloadedMangaBook
 import app.reader.data.repository.RemoteMangaDownloadRepository
+import app.reader.data.repository.MangaDownloadTaskState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +19,8 @@ class OfflineDownloadsViewModel(
 
     private val _deleting = MutableStateFlow(false)
     val deleting: StateFlow<Boolean> = _deleting
+
+    val downloadTask: StateFlow<MangaDownloadTaskState?> = repository.taskState
 
     fun deleteChapter(bookId: String, chapterId: String) {
         if (_deleting.value) return

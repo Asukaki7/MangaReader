@@ -22,7 +22,11 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -30,6 +34,42 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class RemoteMangaDownloadRepositoryTest {
+    @Test
+    fun enqueuedDownloadReturnsImmediatelyAndContinuesInRepositoryScope() = runTest {
+        val requestStarted = CompletableDeferred<Unit>()
+        val releaseResponse = CompletableDeferred<Unit>()
+        val fileVault = FakeDownloadFileVault()
+        val client = HttpClient(
+            MockEngine {
+                requestStarted.complete(Unit)
+                releaseResponse.await()
+                respond("image".encodeToByteArray(), HttpStatusCode.OK)
+            },
+        )
+        val repository = createRepository(
+            fileVault = fileVault,
+            client = client,
+            backgroundScope = backgroundScope,
+        )
+
+        val result = repository.enqueueDownload(TEST_BOOK, listOf(TEST_CHAPTER))
+        requestStarted.await()
+
+        assertEquals(MangaDownloadEnqueueResult.STARTED, result)
+        assertTrue(repository.taskState.value?.isRunning == true)
+        assertEquals(
+            MangaDownloadEnqueueResult.ALREADY_RUNNING,
+            repository.enqueueDownload(TEST_BOOK, listOf(TEST_CHAPTER)),
+        )
+
+        val completion = async {
+            repository.taskState.filterNotNull().first { !it.isRunning }
+        }
+        releaseResponse.complete(Unit)
+
+        assertEquals(MangaDownloadStatus.SUCCEEDED, completion.await().status)
+    }
+
     @Test
     fun completeChapterIsRecordedAndCanBeDeleted() = runTest {
         val fileVault = FakeDownloadFileVault()
@@ -70,13 +110,20 @@ private fun createRepository(fileVault: FileVault, succeed: Boolean): RemoteMang
             }
         },
     )
-    return RemoteMangaDownloadRepository(
+    return createRepository(fileVault, client)
+}
+
+private fun createRepository(
+    fileVault: FileVault,
+    client: HttpClient,
+    backgroundScope: CoroutineScope = CoroutineScope(kotlinx.coroutines.SupervisorJob()),
+): RemoteMangaDownloadRepository = RemoteMangaDownloadRepository(
         fileVault = fileVault,
         imageLoader = RemoteMangaImageLoader(client, fileVault, decode = { DownloadTestBitmap() }),
         manifestRepository = RemoteMangaManifestRepository(fileVault),
         sourceRegistry = SourceRegistry(listOf(DownloadTestSource)),
+        backgroundScope = backgroundScope,
     )
-}
 
 private val TEST_BOOK = Book(
     id = "local-book",

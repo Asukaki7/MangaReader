@@ -6,7 +6,8 @@ import app.reader.core.FileVault
 import app.reader.core.PickedFile
 import app.reader.data.importer.ImportOrchestrator
 import app.reader.data.repository.BookRepository
-import app.reader.data.repository.MangaDownloadProgress
+import app.reader.data.repository.MangaDownloadEnqueueResult
+import app.reader.data.repository.MangaDownloadTaskState
 import app.reader.data.repository.RemoteMangaDownloadRepository
 import app.reader.data.db.entity.ChapterEntity
 import app.reader.data.source.RemoteMangaSource
@@ -41,10 +42,7 @@ class LibraryViewModel(
     private val _downloadSelection = MutableStateFlow<RemoteMangaDownloadSelection?>(null)
     val downloadSelection: StateFlow<RemoteMangaDownloadSelection?> = _downloadSelection
 
-    private val _downloadingBookId = MutableStateFlow<String?>(null)
-    val downloadingBookId: StateFlow<String?> = _downloadingBookId
-
-    val downloadProgress: StateFlow<MangaDownloadProgress?> = downloadRepository.progress
+    val downloadTask: StateFlow<MangaDownloadTaskState?> = downloadRepository.taskState
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
@@ -79,6 +77,11 @@ class LibraryViewModel(
     }
 
     fun deleteBook(bookId: String) {
+        val task = downloadTask.value
+        if (task?.isRunning == true && task.bookId == bookId) {
+            _error.value = "《${task.bookTitle}》正在后台缓存，请完成后再删除"
+            return
+        }
         viewModelScope.launch {
             // 删除文件和数据库记录
             downloadRepository.deleteBook(bookId)
@@ -103,11 +106,10 @@ class LibraryViewModel(
     }
 
     fun dismissOfflineDownload() {
-        if (_downloadingBookId.value == null) _downloadSelection.value = null
+        _downloadSelection.value = null
     }
 
     fun downloadChapters(book: Book, chapterIds: Set<String>) {
-        if (_downloadingBookId.value != null) return
         val chapters = _downloadSelection.value?.chapters
             ?.filter { it.id in chapterIds }
             .orEmpty()
@@ -115,14 +117,11 @@ class LibraryViewModel(
             _error.value = "请至少选择一个章节"
             return
         }
-        viewModelScope.launch {
-            _downloadingBookId.value = book.id
-            _error.value = null
-            runCatching { downloadRepository.download(book, chapters) }
-                .onSuccess { _error.value = "《${book.title}》已缓存 ${chapters.size} 个章节" }
-                .onFailure { _error.value = it.message ?: "离线缓存失败，请稍后重试" }
-            _downloadingBookId.value = null
-            _downloadSelection.value = null
+        _downloadSelection.value = null
+        _error.value = when (downloadRepository.enqueueDownload(book, chapters)) {
+            MangaDownloadEnqueueResult.STARTED -> "《${book.title}》已加入后台缓存"
+            MangaDownloadEnqueueResult.ALREADY_RUNNING -> "已有漫画正在后台缓存，请稍后再试"
+            MangaDownloadEnqueueResult.NO_CHAPTERS -> "请至少选择一个章节"
         }
     }
 

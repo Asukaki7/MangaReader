@@ -253,7 +253,10 @@ fun SettingsScreen(
                         OutlinedButton(onClick = onOpenOfflineDownloads) {
                             Text("管理离线下载")
                         }
-                        OutlinedButton(onClick = viewModel::clearRemoteMangaCache) {
+                        OutlinedButton(
+                            enabled = !state.remoteMangaDownloadInProgress,
+                            onClick = viewModel::clearRemoteMangaCache,
+                        ) {
                             Text("清理全部漫画缓存")
                         }
                         state.remoteMangaCacheMessage?.let { message ->
