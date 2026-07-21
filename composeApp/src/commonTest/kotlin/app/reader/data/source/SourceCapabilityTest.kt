@@ -33,6 +33,7 @@ class SourceCapabilityTest {
                 SourceCapability.PAGED_CATALOG,
                 SourceCapability.REMOTE_MANGA,
                 SourceCapability.AUTH_REQUIRED,
+                SourceCapability.RANKED_CATALOG,
             ),
             source.sourceCapabilities(),
         )
@@ -49,6 +50,7 @@ class SourceCapabilityTest {
                 SourceCapability.IMPORT,
                 SourceCapability.PAGED_CATALOG,
                 SourceCapability.REMOTE_MANGA,
+                SourceCapability.RANKED_CATALOG,
             ),
             source.sourceCapabilities(),
         )
@@ -67,6 +69,7 @@ class SourceCapabilityTest {
                 SourceCapability.PAGED_CATALOG,
                 SourceCapability.REMOTE_MANGA,
                 SourceCapability.AUTH_REQUIRED,
+                SourceCapability.RANKED_CATALOG,
             ),
             source.sourceCapabilities(),
         )

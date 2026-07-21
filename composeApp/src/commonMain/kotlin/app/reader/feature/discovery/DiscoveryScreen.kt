@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -130,6 +130,34 @@ fun DiscoveryScreen(
                     .padding(horizontal = 12.dp, vertical = 4.dp),
             )
 
+            val selectedSource = state.sources.firstOrNull { it.id == state.selectedSourceId }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = state.sort == DiscoverySort.SOURCE_ORDER,
+                    onClick = { viewModel.selectSort(DiscoverySort.SOURCE_ORDER) },
+                    label = {
+                        Text(
+                            when {
+                                state.query.isNotBlank() -> "源站相关度"
+                                selectedSource?.rankingLabel != null -> selectedSource.rankingLabel
+                                else -> "源站顺序"
+                            },
+                        )
+                    },
+                )
+                FilterChip(
+                    selected = state.sort == DiscoverySort.TITLE,
+                    onClick = { viewModel.selectSort(DiscoverySort.TITLE) },
+                    label = { Text("书名排序") },
+                )
+            }
+
             // 目录
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 when {
@@ -166,11 +194,24 @@ fun DiscoveryScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            items(state.books, key = { "${it.sourceId}:${it.id}" }) { book ->
+                            itemsIndexed(
+                                items = state.books,
+                                key = { _, book -> "${book.sourceId}:${book.id}" },
+                            ) { index, book ->
+                                val rank = if (
+                                    state.sort == DiscoverySort.SOURCE_ORDER &&
+                                    state.query.isBlank() &&
+                                    selectedSource?.rankingLabel != null
+                                ) {
+                                    index + 1
+                                } else {
+                                    null
+                                }
                                 SourceBookCard(
                                     title = book.title,
                                     author = book.author,
                                     cover = book.cover,
+                                    rank = rank,
                                     onClick = { selectedBook = book },
                                 )
                             }

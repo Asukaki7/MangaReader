@@ -3,7 +3,7 @@
 > 本文件是项目的「架构北极星」。当上下文打满或新成员（含 AI Agent）介入时，先读这里。
 > 任何 PR 涉及【新增模块 / 新增 expect / 改变路由 / 改变表结构 / 引入新依赖】必须同步更新对应小节。
 
-最近更新：M8+ 完成——远程漫画按章节/整本离线下载与设置页删除管理落地
+最近更新：M8++ 完成——发现页源站排行榜默认排序、连续名次与书名排序落地
 
 ---
 
@@ -94,7 +94,7 @@ composeApp/src/
 │  │   │   ├─ ReadingExperienceRepository.kt # 历史与书签体验聚合
 │  │   │   └─ ReaderDeviceControlsRepository.kt # 阅读器常亮/亮度偏好（漫画小说共享、持久化）
 │  │   └─ source/                  # 书源插件化（M6 骨架 / M7 远程源）
-│  │       ├─ BookSource.kt        # 统一书源接口 + SourceContent + PagedBookSource/RemoteMangaSource/AuthenticatableSource + SourceCapability
+│  │       ├─ BookSource.kt        # 统一书源接口 + SourceContent + PagedBookSource/RemoteMangaSource/AuthenticatableSource/RankedCatalogSource + SourceCapability
 │  │       ├─ RemoteMangaImageLoader.kt # 远程漫画图片 Ktor 下载 + 内存 LRU + FileVault 磁盘缓存 + 同页并发去重
 │  │       ├─ RemoteMangaManifestRepository.kt # 远程漫画章节图片列表 FileVault JSON 缓存
 │  │       ├─ SourceRegistry.kt    # 书源注册中心
@@ -116,7 +116,7 @@ composeApp/src/
 │      │   ├─ LibraryViewModel.kt
 │      │   └─ component/BookCoverCard.kt
 │      ├─ discovery/              # 发现（M6）
-│      │   ├─ DiscoveryScreen.kt  # 源切换 + 搜索 + 目录网格 + 详情底部弹层导入
+│      │   ├─ DiscoveryScreen.kt  # 源切换 + 搜索 + 源站排行/书名排序 + 目录网格 + 详情底部弹层导入
 │      │   ├─ DiscoveryViewModel.kt
 │      │   └─ component/
 │      │       ├─ SourceBookCard.kt # 发现页书目卡片（复用 CoverCard）
@@ -235,6 +235,7 @@ flowchart LR
 - [x] **M7++ copymanga-copy20 其他漫画站点 adapter** · 2026-06-26 · 继续参考本地 `/Users/asukaki/code/Daily/copymanga-copy20` 的 Tachiyomi 扩展反编译结果，新增 `vomic漫+` 与 `包子漫画+`：`vomic漫+` 按扩展的 `/pics/login` 账号密码登录流程换取 `Authorization: Bearer <token>`，设置页只提供登录/清除授权入口，公共层只保存 token、不保存账号密码；`包子漫画+` 使用 JSON 目录 + 网页章节页解析，必要时按扩展同款 app-bypass header 兜底最新章节图片；两者都输出 `RemoteMangaSnapshot`，导入阶段只写作品/章节快照，阅读时按章懒加载图片
 - [x] **M8 漫画阅读性能优化** · 2026-06-26 · 分支 `codex/manga-reader-performance`；导入仍只保存远程漫画章节快照，阅读阶段落地 `RemoteMangaImageRequest` 契约、`RemoteMangaImageLoader` 内存 LRU/磁盘缓存/同页并发去重、章节 manifest FileVault JSON 缓存、横翻/竖滚/双页预取、章末下一章 manifest + 前 2 页预热，以及设置页“清理漫画图片缓存”入口；验证 `testDebugUnitTest`、`compileKotlinMetadata`、`compileKotlinIosSimulatorArm64` 与 `git diff --check`
 - [x] **M8+ 远程漫画离线下载管理** · 2026-07-21 · 分支 `codex/offline-manga-downloads`；书架长按在线漫画可选择部分章节或缓存整本，章节所有图片成功落盘后才写入 FileVault JSON 完整性索引；设置页新增离线下载路由，支持按章节或整本删除，删除书架记录时同步清理对应下载；本地导入和章节化小说继续复用原有离线文件，不复制第二份内容
+- [x] **M8++ 发现页排行榜与默认排序** · 2026-07-21 · 分支 `codex/discovery-ranking-sort`；新增 `RankedCatalogSource` 能力，只为源站明确返回推荐/人气/热度顺序的目录显示榜单与连续名次：拷贝漫画为推荐榜、漫蛙2为人气榜、vomic漫+ 为热度榜；默认保留跨分页源站顺序，可切换书名排序，搜索时明确显示“源站相关度”，没有排行契约的源不伪造榜单
 - [ ] **M7++ 在线漫画定时追更提醒** · 待办 · 复用手动追更的幂等更新函数，增加平台后台任务或前台启动时批量检查策略；需要先设计检查频率、网络条件、失败退避和用户通知入口
 - [ ] **（远期）M9 视频/动漫播放** · `expect VideoEngine`
 
@@ -292,6 +293,7 @@ flowchart LR
 | 2026-06-26 | copymanga-copy20 其他站点按 adapter 移植，不运行 APK | `vomic漫+` 的扩展实际是账号登录换 Bearer token，公共层只保存 token，不保存账号密码；`包子漫画+` 没有用户 token 模型，按网页/API 结构解析并保留 app-bypass header 作为图片页兜底。两者继续复用 `sourceId + sourceBookId` 与 `RemoteMangaChapter.id -> ChapterEntity.filePath`，不新增数据库字段 |
 | 2026-06-26 | M8 远程漫画提速只发生在阅读阶段 | 第一性原理上，导入在线漫画是建立本地索引，不应该在导入阶段复制整章图片；本轮把阅读阶段的 `RemoteMangaPage.load` 升级为 `RemoteMangaPage.request`，source 只返回 URL/header，阅读器统一用 Ktor + FileVault 做图片缓存、同页并发去重、预取和 manifest 缓存。暂不改 Room schema，不先切 Coil；Coil 重构作为后续可选 ADR |
 | 2026-07-21 | 主动离线下载与导入语义分离，完整性索引使用 FileVault JSON | 导入仍只建立书架与章节快照，避免默认复制整本远程内容；只有用户在书架明确选择章节或整本时才主动下载。下载索引不放进 `remote-cache`，只在一章全部图片可读取后记录完成，设置页可按章/整本删除；该状态不参与阅读进度，因此不改 Room schema |
+| 2026-07-21 | 排行榜必须来自书源明确排序语义，默认保留源站顺序 | `SourceBook` 没有可比较的跨站热度分数，本地按标题或返回位置伪造“总榜”会误导用户；因此用 `RankedCatalogSource` 显式声明推荐/人气/热度榜，发现页只为这些源按原始跨分页顺序编号。搜索默认保留源站相关度，普通目录只称“源站顺序”，同时提供独立书名排序 |
 | 2026-05-28 | M5 阅读历史按 30 分钟合并为一次会话 | 历史的核心语义是“连续阅读行为”而不是每次翻页；合并窗口可减少噪音，同时保留 startPage/endPage |
 | 2026-05-28 | M5 书架进度使用进入书架时的 progress 快照 | 避免阅读器内每次进度 upsert 都通过全量 `progress` Flow 触发书架列表重算；书架重新进入时读取最新进度即可 |
 | 2026-05-28 | M5 阅读器退出前 flush 未落库进度 | 翻页保存有 500ms debounce，返回或页面销毁前需要立即落库，避免快速退出丢失历史和进度 |

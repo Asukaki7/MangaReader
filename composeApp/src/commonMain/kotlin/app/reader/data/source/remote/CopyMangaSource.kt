@@ -4,6 +4,7 @@ import app.reader.data.repository.CopyMangaTokenProvider
 import app.reader.data.source.RemoteMangaImageRequest
 import app.reader.data.source.AuthenticatableSource
 import app.reader.data.source.PagedBookSource
+import app.reader.data.source.RankedCatalogSource
 import app.reader.data.source.RemoteMangaPage
 import app.reader.data.source.RemoteMangaSource
 import app.reader.data.source.SourceContent
@@ -41,12 +42,13 @@ private const val COPY_MANGA_USER_AGENT =
 class CopyMangaSource(
     private val client: HttpClient,
     private val tokenProvider: CopyMangaTokenProvider,
-) : PagedBookSource, RemoteMangaSource, AuthenticatableSource {
+) : PagedBookSource, RemoteMangaSource, AuthenticatableSource, RankedCatalogSource {
     override val id: String = "copymanga"
     override val name: String = "拷贝漫画"
     override val kind: SourceKind = SourceKind.MANGA
     override val supportsImport: Boolean = true
     override val authorizationRequiredMessage: String = COPY_MANGA_AUTH_REQUIRED_MESSAGE
+    override val rankingLabel: String = "推荐榜"
 
     override suspend fun catalog(): List<SourceBook> = loadPage("", null).books
 

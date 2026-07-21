@@ -1,6 +1,7 @@
 package app.reader.data.source.remote
 
 import app.reader.data.source.PagedBookSource
+import app.reader.data.source.RankedCatalogSource
 import app.reader.data.source.RemoteMangaImageRequest
 import app.reader.data.source.RemoteMangaPage
 import app.reader.data.source.RemoteMangaSource
@@ -47,10 +48,11 @@ private const val MANWAYU_USER_AGENT =
  */
 class ManwaYuSource(
     private val client: HttpClient,
-) : PagedBookSource, RemoteMangaSource {
+) : PagedBookSource, RemoteMangaSource, RankedCatalogSource {
     override val id: String = "manwayu"
     override val name: String = "漫蛙2"
     override val kind: SourceKind = SourceKind.MANGA
+    override val rankingLabel: String = "人气榜"
 
     override suspend fun catalog(): List<SourceBook> = loadPage("", null).books
 

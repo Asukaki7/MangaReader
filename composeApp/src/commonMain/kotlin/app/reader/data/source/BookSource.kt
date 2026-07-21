@@ -111,6 +111,9 @@ enum class SourceCapability {
     /** 导入或阅读前需要授权。 */
     AUTH_REQUIRED,
 
+    /** 源站目录明确提供推荐、人气或热度顺序。 */
+    RANKED_CATALOG,
+
     /** 只提供正版/外部页面入口，不把正文或图片导入本地。 */
     EXTERNAL_LINK_ONLY,
 }
@@ -154,6 +157,15 @@ interface PagedBookSource : BookSource {
     suspend fun loadPage(query: String, nextToken: String?): SourcePage
 }
 
+/**
+ * 目录首页由源站明确按推荐、人气或热度排序的书源。
+ *
+ * 这里只声明排序语义，不伪造跨站分数；发现页按返回顺序显示连续名次。
+ */
+interface RankedCatalogSource : BookSource {
+    val rankingLabel: String
+}
+
 fun BookSource.sourceCapabilities(): Set<SourceCapability> = buildSet {
     if (supportsImport) {
         add(SourceCapability.IMPORT)
@@ -168,5 +180,8 @@ fun BookSource.sourceCapabilities(): Set<SourceCapability> = buildSet {
     }
     if (this@sourceCapabilities is AuthenticatableSource) {
         add(SourceCapability.AUTH_REQUIRED)
+    }
+    if (this@sourceCapabilities is RankedCatalogSource) {
+        add(SourceCapability.RANKED_CATALOG)
     }
 }

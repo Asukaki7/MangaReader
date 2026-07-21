@@ -3,6 +3,7 @@ package app.reader.data.source.remote
 import app.reader.data.repository.SourceTokenProvider
 import app.reader.data.source.AuthenticatableSource
 import app.reader.data.source.PagedBookSource
+import app.reader.data.source.RankedCatalogSource
 import app.reader.data.source.RemoteMangaImageRequest
 import app.reader.data.source.RemoteMangaPage
 import app.reader.data.source.RemoteMangaSource
@@ -47,11 +48,12 @@ const val VOMIC_AUTH_REQUIRED_MESSAGE =
 class VomicMhSource(
     private val client: HttpClient,
     private val tokenProvider: SourceTokenProvider,
-) : PagedBookSource, RemoteMangaSource, AuthenticatableSource {
+) : PagedBookSource, RemoteMangaSource, AuthenticatableSource, RankedCatalogSource {
     override val id: String = VOMIC_MH_SOURCE_ID
     override val name: String = VOMIC_MH_SOURCE_NAME
     override val kind: SourceKind = SourceKind.MANGA
     override val authorizationRequiredMessage: String = VOMIC_AUTH_REQUIRED_MESSAGE
+    override val rankingLabel: String = "热度榜"
 
     override suspend fun catalog(): List<SourceBook> = loadPage("", null).books
 

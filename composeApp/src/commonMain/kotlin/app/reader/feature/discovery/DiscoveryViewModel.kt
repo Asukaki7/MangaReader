@@ -7,6 +7,7 @@ import app.reader.data.importer.ImportProgress
 import app.reader.data.source.AuthenticatableSource
 import app.reader.data.source.BookSource
 import app.reader.data.source.PagedBookSource
+import app.reader.data.source.RankedCatalogSource
 import app.reader.data.source.SourceImporter
 import app.reader.data.source.SourcePage
 import app.reader.data.source.SourceRegistry
@@ -32,7 +33,13 @@ data class SourceTab(
     val kind: SourceKind,
     val supportsImport: Boolean,
     val capabilities: Set<SourceCapability>,
+    val rankingLabel: String?,
 )
+
+enum class DiscoverySort {
+    SOURCE_ORDER,
+    TITLE,
+}
 
 /** 刚导入成功的本地书引用，供「立即阅读」按正确类型跳转阅读器。 */
 data class ImportedRef(
@@ -58,6 +65,7 @@ data class DiscoveryUiState(
     val selectedSourceId: String? = null,
     val query: String = "",
     val books: List<SourceBook> = emptyList(),
+    val sort: DiscoverySort = DiscoverySort.SOURCE_ORDER,
     val isLoading: Boolean = false,
     val isLoadingMore: Boolean = false,
     val errorMessage: String? = null,
@@ -85,6 +93,7 @@ class DiscoveryViewModel(
     private var queryJob: Job? = null
     private var nextToken: String? = null
     private var feedbackSeq = 0L
+    private var sourceOrderBooks: List<SourceBook> = emptyList()
 
     init {
         val tabs = registry.all().map { source ->
@@ -95,6 +104,7 @@ class DiscoveryViewModel(
                 kind = source.kind,
                 supportsImport = SourceCapability.IMPORT in capabilities,
                 capabilities = capabilities,
+                rankingLabel = (source as? RankedCatalogSource)?.rankingLabel,
             )
         }
         _state.update {
@@ -106,8 +116,21 @@ class DiscoveryViewModel(
     fun selectSource(sourceId: String) {
         if (sourceId == _state.value.selectedSourceId) return
         queryJob?.cancel()
-        _state.update { it.copy(selectedSourceId = sourceId, query = "") }
+        sourceOrderBooks = emptyList()
+        _state.update {
+            it.copy(
+                selectedSourceId = sourceId,
+                query = "",
+                sort = DiscoverySort.SOURCE_ORDER,
+                books = emptyList(),
+            )
+        }
         refresh()
+    }
+
+    fun selectSort(sort: DiscoverySort) {
+        if (sort == _state.value.sort) return
+        _state.update { it.copy(sort = sort, books = sortDiscoveryBooks(sourceOrderBooks, sort)) }
     }
 
     fun onQueryChange(query: String) {
@@ -135,11 +158,19 @@ class DiscoveryViewModel(
             outcome.fold(
                 onSuccess = { page ->
                     nextToken = page.nextToken
-                    _state.update { it.copy(books = page.books, isLoading = false, errorMessage = null) }
+                    sourceOrderBooks = page.books
+                    _state.update {
+                        it.copy(
+                            books = sortDiscoveryBooks(sourceOrderBooks, it.sort),
+                            isLoading = false,
+                            errorMessage = null,
+                        )
+                    }
                 },
                 onFailure = { error ->
                     // 取消属正常控制流（切源/连续输入会 cancel 旧任务），不当作错误展示。
                     if (error is CancellationException) throw error
+                    sourceOrderBooks = emptyList()
                     _state.update {
                         it.copy(books = emptyList(), isLoading = false, errorMessage = friendlyError(error))
                     }
@@ -160,7 +191,13 @@ class DiscoveryViewModel(
             outcome.fold(
                 onSuccess = { page ->
                     nextToken = page.nextToken
-                    _state.update { it.copy(books = it.books + page.books, isLoadingMore = false) }
+                    sourceOrderBooks += page.books
+                    _state.update {
+                        it.copy(
+                            books = sortDiscoveryBooks(sourceOrderBooks, it.sort),
+                            isLoadingMore = false,
+                        )
+                    }
                 },
                 onFailure = { error ->
                     if (error is CancellationException) throw error
@@ -275,4 +312,15 @@ class DiscoveryViewModel(
 
     private fun friendlyError(error: Throwable): String =
         (error as? IllegalStateException)?.message ?: "网络请求失败，请检查网络后重试"
+}
+
+internal fun sortDiscoveryBooks(
+    books: List<SourceBook>,
+    sort: DiscoverySort,
+): List<SourceBook> = when (sort) {
+    DiscoverySort.SOURCE_ORDER -> books
+    DiscoverySort.TITLE -> books.sortedWith(
+        compareBy<SourceBook> { it.title.lowercase() }
+            .thenBy { it.id },
+    )
 }
