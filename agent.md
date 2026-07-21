@@ -3,7 +3,7 @@
 > 本文件是项目的「架构北极星」。当上下文打满或新成员（含 AI Agent）介入时，先读这里。
 > 任何 PR 涉及【新增模块 / 新增 expect / 改变路由 / 改变表结构 / 引入新依赖】必须同步更新对应小节。
 
-最近更新：M8++ 书架轻量追更——首帧后后台探测并显示新章节备注
+最近更新：M8++ 书架轻量追更修复——定位 CopyManga 最后章节且每次启动只检查一次
 
 ---
 
@@ -240,8 +240,8 @@ flowchart LR
 - [x] **M8+ 后台缓存任务收口** · 2026-07-21 · 分支 `codex/background-manga-downloads`；下载生命周期从 `LibraryViewModel.viewModelScope` 提升到 Koin 单例 `RemoteMangaDownloadRepository` 的应用级 `CoroutineScope`，选择章节后立即关闭弹窗；书架右上角显示缓存进行中图标并可进入管理页查看章节/页进度，下载期间禁止清理或删除同一本书，失败状态在管理页保留。任务可跨页面继续，但应用进程被系统终止后不会自动恢复
 - [x] **M8+ 缓存交互去重与短反馈** · 2026-07-21 · 分支 `codex/download-cache-ux`；缓存加入与删除统一使用约 1.4 秒短 Snackbar；章节选择读取完整下载索引，已缓存章节显示“已缓存”并禁用勾选，“缓存整本”只提交未缓存章节；Repository 下载入口再次按索引过滤，防止 UI 状态竞争造成重复网络请求
 - [x] **M8++ 发现页排行榜与默认排序** · 2026-07-21 · 分支 `codex/discovery-ranking-sort`；新增 `RankedCatalogSource` 能力，只为源站明确返回推荐/人气/热度顺序的目录显示榜单与连续名次：拷贝漫画为推荐榜、漫蛙2为人气榜、vomic漫+ 为热度榜；默认保留跨分页源站顺序，可切换书名排序，搜索时明确显示“源站相关度”，没有排行契约的源不伪造榜单
-- [x] **M7++ 书架进入时轻量追更提示** · 2026-07-21 · 分支 `codex/lightweight-manga-update-check`；书架先渲染本地数据，进入后延迟 800ms 由应用级 Repository 串行探测；新增 `LightweightRemoteMangaUpdateSource` 契约，CopyManga 仅请求 `limit=1` 的最新章节元数据，不调用 `fetchContent()`、不拉取整本目录或正文。只有发现不同远端章节才写入 FileVault JSON 备注并保留首次发现时间，重复探测不刷新时间；手动追平或删除书籍时清除备注
-- [ ] **M7++ 平台定时追更与通知** · 待办 · 当前只在用户进入书架时做前台后台探测；跨进程定时检查仍需设计网络条件、失败退避、Android WorkManager、iOS BGTask 和用户通知入口
+- [x] **M7++ 启动时轻量追更提示** · 2026-07-21 · 分支 `codex/lightweight-manga-update-check`，顺序修复分支 `codex/fix-copymanga-latest-check`；书架先渲染本地数据，进入后延迟 800ms 由应用级 Repository 串行探测，且每个应用进程最多执行一次。新增 `LightweightRemoteMangaUpdateSource` 契约；CopyManga 先用 `limit=1&offset=0` 读取章节总数，再以最后一个 offset 读取真正最新章，至多传输两条元数据，不调用 `fetchContent()`、不拉取整本目录或正文。只有发现不同远端章节才写入 FileVault JSON 备注并保留首次发现时间，重复探测不刷新时间；手动追平或删除书籍时清除备注
+- [ ] **M7++ 平台定时追更与通知** · 待办 · 当前只在每次应用进程启动后的首次书架加载时探测一次；跨进程定时检查仍需设计网络条件、失败退避、Android WorkManager、iOS BGTask 和用户通知入口
 - [ ] **（远期）M9 视频/动漫播放** · `expect VideoEngine`
 
 ## 7. 设计语言
@@ -301,7 +301,7 @@ flowchart LR
 | 2026-07-21 | 缓存任务生命周期由应用级 Repository 持有，不绑定页面 ViewModel | 网络请求本身是 suspend，不会阻塞 UI 线程；原问题是任务与等待弹窗都绑定书架页面。把任务提升到 Koin 单例后，切换 Tab 或进入设置不会取消下载，UI 只订阅 `StateFlow` 显示状态。当前边界是进程内后台任务；若要支持应用被系统挂起或杀死后继续，需要后续引入 Android WorkManager 与 iOS background URLSession 的平台调度层 |
 | 2026-07-21 | 已完成章节以下载索引为唯一去重依据，UI 与 Repository 双层防重 | 单页磁盘缓存可能只是阅读预取或半章数据，不能等价于“章节已完整缓存”；只有完整章节索引中的 `chapterId` 才标记为已缓存。UI 禁用这些章节并从整本任务排除，Repository 在真正下载前再次过滤，以覆盖弹窗打开期间状态变化的竞争窗口 |
 | 2026-07-21 | 排行榜必须来自书源明确排序语义，默认保留源站顺序 | `SourceBook` 没有可比较的跨站热度分数，本地按标题或返回位置伪造“总榜”会误导用户；因此用 `RankedCatalogSource` 显式声明推荐/人气/热度榜，发现页只为这些源按原始跨分页顺序编号。搜索默认保留源站相关度，普通目录只称“源站顺序”，同时提供独立书名排序 |
-| 2026-07-21 | 书架追更探测与章节拉取严格分离 | 首屏卡顿的根因不是 suspend 语法，而是进入页面时执行了多少磁盘与网络工作；因此本地 books 先完成首帧，800ms 后才由应用级 Scope 串行执行轻量探测。只有实现 `LightweightRemoteMangaUpdateSource` 且存在可靠单条元数据接口的源参与；不允许用完整章节目录冒充轻量检查。备注记录本机首次发现时间，同一远端章节重复探测不写盘、不刷新时间 |
+| 2026-07-21 | 书架追更探测与章节拉取严格分离 | 首屏卡顿的根因不是 suspend 语法，而是进入页面时执行了多少磁盘与网络工作；因此本地 books 先完成首帧，800ms 后才由应用级 Scope 串行执行轻量探测，并用进程级门闩保证每次启动最多一次。只有实现 `LightweightRemoteMangaUpdateSource` 且存在可靠单条元数据接口的源参与；不允许用完整章节目录冒充轻量检查。CopyManga 的 offset 从第一章开始，因此先读取 total 再请求最后一个 offset；备注记录本机首次发现时间，同一远端章节重复探测不写盘、不刷新时间 |
 | 2026-05-28 | M5 阅读历史按 30 分钟合并为一次会话 | 历史的核心语义是“连续阅读行为”而不是每次翻页；合并窗口可减少噪音，同时保留 startPage/endPage |
 | 2026-05-28 | M5 书架进度使用进入书架时的 progress 快照 | 避免阅读器内每次进度 upsert 都通过全量 `progress` Flow 触发书架列表重算；书架重新进入时读取最新进度即可 |
 | 2026-05-28 | M5 阅读器退出前 flush 未落库进度 | 翻页保存有 500ms debounce，返回或页面销毁前需要立即落库，避免快速退出丢失历史和进度 |

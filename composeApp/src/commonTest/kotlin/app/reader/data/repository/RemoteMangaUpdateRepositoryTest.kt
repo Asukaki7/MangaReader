@@ -64,4 +64,13 @@ class RemoteMangaUpdateRepositoryTest {
             ),
         )
     }
+
+    @Test
+    fun startupCheckRunsOnlyOncePerProcessAfterBooksBecomeAvailable() {
+        val gate = StartupUpdateCheckGate()
+
+        assertFalse(gate.tryAcquire(hasCandidates = false))
+        assertTrue(gate.tryAcquire(hasCandidates = true))
+        assertFalse(gate.tryAcquire(hasCandidates = true))
+    }
 }

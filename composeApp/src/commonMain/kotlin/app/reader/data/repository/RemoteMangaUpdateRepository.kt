@@ -11,7 +11,6 @@ import app.reader.domain.model.BookType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,22 +57,21 @@ class RemoteMangaUpdateRepository(
     private val mutex = Mutex()
     private val noteState = MutableStateFlow<Map<String, RemoteMangaUpdateNote>>(emptyMap())
     private val bookGenerations = mutableMapOf<String, Long>()
+    private val startupCheckGate = StartupUpdateCheckGate()
     private var loaded = false
-    private var checkJob: Job? = null
 
     val notes = noteState.asStateFlow()
 
-    /** 每次进入书架可调用；已有检查运行时不重复启动另一批任务。 */
+    /** 应用启动后可反复调用，但每个进程生命周期最多只会真正启动一次检查。 */
     fun enqueueCheck(books: List<Book>) {
-        if (checkJob?.isActive == true) return
         val candidates = books.filter { book ->
             book.type == BookType.REMOTE_MANGA &&
                 !book.sourceId.isNullOrBlank() &&
                 !book.sourceBookId.isNullOrBlank()
         }
-        if (candidates.isEmpty()) return
+        if (!startupCheckGate.tryAcquire(candidates.isNotEmpty())) return
 
-        checkJob = backgroundScope.launch {
+        backgroundScope.launch {
             // 先完成书架本地数据与封面的首帧绘制，再开始磁盘读取和网络探测。
             delay(FIRST_FRAME_GRACE_PERIOD_MS)
             ensureLoaded()
@@ -115,6 +113,12 @@ class RemoteMangaUpdateRepository(
             .maxByOrNull { it.index }
             ?.filePath
             ?: return
+
+        if (remoteLatest.id == currentLocalLatestId) {
+            // 同步清理旧版本可能错误写入的“第一章”备注，以及已经被其他路径追平的提示。
+            if (noteState.value.containsKey(book.id)) clear(book.id)
+            return
+        }
 
         val existing = noteState.value[book.id]
         if (!shouldRecordRemoteMangaUpdate(currentLocalLatestId, remoteLatest, existing)) return
@@ -164,3 +168,14 @@ internal fun shouldRecordRemoteMangaUpdate(
     remoteLatest: RemoteMangaLatestChapter,
     existing: RemoteMangaUpdateNote?,
 ): Boolean = remoteLatest.id != localLatestChapterId && remoteLatest.id != existing?.latestChapterId
+
+/** 空书架不消耗机会；第一次出现可检查作品后，本进程内后续页面进入均跳过。 */
+internal class StartupUpdateCheckGate {
+    private var acquired = false
+
+    fun tryAcquire(hasCandidates: Boolean): Boolean {
+        if (!hasCandidates || acquired) return false
+        acquired = true
+        return true
+    }
+}

@@ -34,7 +34,7 @@ class CopyMangaSourceTest {
     }
 
     @Test
-    fun fetchLatestChapterOnlyRequestsSingleChapterMetadataEndpoint() = runTest {
+    fun fetchLatestChapterUsesLastOffsetWithoutLoadingFullChapterList() = runTest {
         val requestedPaths = mutableListOf<String>()
         val source = CopyMangaSource(
             client = mockCopyMangaClient { path, _ -> requestedPaths += path },
@@ -48,7 +48,13 @@ class CopyMangaSourceTest {
 
         assertEquals("default|chapter-2", latest?.id)
         assertEquals("第二话", latest?.title)
-        assertEquals(listOf("/api/v3/comic/demo/group/default/chapters"), requestedPaths)
+        assertEquals(
+            listOf(
+                "/api/v3/comic/demo/group/default/chapters",
+                "/api/v3/comic/demo/group/default/chapters",
+            ),
+            requestedPaths,
+        )
         assertTrue(requestedPaths.none { it.contains("comic2") || it.contains("chapter2") })
     }
 
@@ -199,16 +205,22 @@ private fun mockCopyMangaClient(
     MockEngine { request ->
         val path = request.url.encodedPath
         onRequest(path, request.headers)
-        val content = when (path) {
-            "/api/v3/comic2/demo" -> COPY_MANGA_DETAIL_JSON
-            "/api/v3/comic/demo/group/default/chapters" -> COPY_MANGA_CHAPTERS_JSON
-            "/api/v3/comic2/fallback" -> COPY_MANGA_FALLBACK_DETAIL_JSON
-            "/api/v3/comic/fallback/group/vol/chapters" -> COPY_MANGA_FALLBACK_CHAPTERS_JSON
-            "/api/v3/comic2/restricted" -> COPY_MANGA_RESTRICTED_JSON
-            "/api/v3/comic/demo/chapter2/chapter-1" -> COPY_MANGA_PAGES_JSON
-            "/api/v3/comic/demo/chapter2/show-app" -> COPY_MANGA_SHOW_APP_JSON
-            "/one.jpg" -> "image-one"
-            "/two.jpg" -> "image-two"
+        val content = when {
+            path == "/api/v3/comic/demo/group/default/chapters" &&
+                request.url.parameters["limit"] == "1" -> when (request.url.parameters["offset"]) {
+                    "0" -> COPY_MANGA_FIRST_CHAPTER_SLICE_JSON
+                    "1" -> COPY_MANGA_LATEST_CHAPTER_SLICE_JSON
+                    else -> error("未覆盖的章节 offset：${request.url}")
+                }
+            path == "/api/v3/comic2/demo" -> COPY_MANGA_DETAIL_JSON
+            path == "/api/v3/comic/demo/group/default/chapters" -> COPY_MANGA_CHAPTERS_JSON
+            path == "/api/v3/comic2/fallback" -> COPY_MANGA_FALLBACK_DETAIL_JSON
+            path == "/api/v3/comic/fallback/group/vol/chapters" -> COPY_MANGA_FALLBACK_CHAPTERS_JSON
+            path == "/api/v3/comic2/restricted" -> COPY_MANGA_RESTRICTED_JSON
+            path == "/api/v3/comic/demo/chapter2/chapter-1" -> COPY_MANGA_PAGES_JSON
+            path == "/api/v3/comic/demo/chapter2/show-app" -> COPY_MANGA_SHOW_APP_JSON
+            path == "/one.jpg" -> "image-one"
+            path == "/two.jpg" -> "image-two"
             else -> error("未覆盖的测试 URL：${request.url}")
         }
         respond(
@@ -256,6 +268,36 @@ private const val COPY_MANGA_CHAPTERS_JSON = """
     "list": [
       { "uuid": "chapter-2", "name": "第二话", "size": 10 },
       { "uuid": "chapter-1", "name": "第一话", "size": 12 }
+    ]
+  }
+}
+"""
+
+private const val COPY_MANGA_FIRST_CHAPTER_SLICE_JSON = """
+{
+  "code": 200,
+  "message": "success",
+  "results": {
+    "total": 2,
+    "limit": 1,
+    "offset": 0,
+    "list": [
+      { "uuid": "chapter-1", "name": "第一话", "size": 12 }
+    ]
+  }
+}
+"""
+
+private const val COPY_MANGA_LATEST_CHAPTER_SLICE_JSON = """
+{
+  "code": 200,
+  "message": "success",
+  "results": {
+    "total": 2,
+    "limit": 1,
+    "offset": 1,
+    "list": [
+      { "uuid": "chapter-2", "name": "第二话", "size": 10 }
     ]
   }
 }

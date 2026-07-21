@@ -66,14 +66,29 @@ class CopyMangaSource(
         val groupPath = localLatestChapterId.substringBefore('|').trim()
         if (groupPath.isBlank() || groupPath == localLatestChapterId) return null
         val token = requireCopyMangaToken()
-        val response = copyMangaJson.decodeFromString<CopyMangaApiResponse<CopyMangaChapterListResult>>(
-            client.copyMangaGet(
-                "$COPY_MANGA_API_ORIGIN/api/v3/comic/$sourceBookId/group/$groupPath/chapters" +
-                    "?limit=1&offset=0",
-                token = token,
-            ).bodyAsText(),
+        val firstPage = loadChapterSlice(
+            pathWord = sourceBookId,
+            groupPath = groupPath,
+            token = token,
+            limit = 1,
+            offset = 0,
         )
-        val chapter = response.requireResults().list.firstOrNull { it.uuid.isNotBlank() } ?: return null
+        if (firstPage.total <= 0) return null
+
+        // CopyManga 的 offset 从第一章开始。先用单条请求读取 total，再定位最后一个 offset，
+        // 仍然只传输至多两条章节元数据，不拉取完整目录。
+        val latestPage = if (firstPage.total == 1) {
+            firstPage
+        } else {
+            loadChapterSlice(
+                pathWord = sourceBookId,
+                groupPath = groupPath,
+                token = token,
+                limit = 1,
+                offset = firstPage.total - 1,
+            )
+        }
+        val chapter = latestPage.list.firstOrNull { it.uuid.isNotBlank() } ?: return null
         return RemoteMangaLatestChapter(
             id = "$groupPath|${chapter.uuid}",
             title = chapter.name.trim().ifBlank { "未命名章节" },
@@ -218,6 +233,23 @@ class CopyMangaSource(
             offset = results.nextOffset() ?: break
         }
         return chapters
+    }
+
+    private suspend fun loadChapterSlice(
+        pathWord: String,
+        groupPath: String,
+        token: String,
+        limit: Int,
+        offset: Int,
+    ): CopyMangaChapterListResult {
+        val response = copyMangaJson.decodeFromString<CopyMangaApiResponse<CopyMangaChapterListResult>>(
+            client.copyMangaGet(
+                "$COPY_MANGA_API_ORIGIN/api/v3/comic/$pathWord/group/$groupPath/chapters" +
+                    "?limit=$limit&offset=$offset",
+                token = token,
+            ).bodyAsText(),
+        )
+        return response.requireResults()
     }
 
     private suspend fun requireCopyMangaToken(): String {
