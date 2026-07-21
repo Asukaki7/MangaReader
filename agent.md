@@ -3,7 +3,7 @@
 > 本文件是项目的「架构北极星」。当上下文打满或新成员（含 AI Agent）介入时，先读这里。
 > 任何 PR 涉及【新增模块 / 新增 expect / 改变路由 / 改变表结构 / 引入新依赖】必须同步更新对应小节。
 
-最近更新：M8 完成——远程漫画阅读缓存、预取与清理入口落地
+最近更新：M8+ 完成——远程漫画按章节/整本离线下载与设置页删除管理落地
 
 ---
 
@@ -87,6 +87,7 @@ composeApp/src/
 │  │   ├─ repository/
 │  │   │   ├─ JsonPreferencesRepository.kt # FileVault JSON 偏好仓库泛型基类
 │  │   │   ├─ BookRepository.kt
+│  │   │   ├─ RemoteMangaDownloadRepository.kt # 主动下载、完整章节索引与按章/整本删除
 │  │   │   ├─ MangaReaderPreferencesRepository.kt # 漫画阅读模式偏好
 │  │   │   ├─ NovelReaderPreferencesRepository.kt # 小说排版偏好
 │  │   │   ├─ OpdsPreferencesRepository.kt # OPDS Feed URL 配置
@@ -123,6 +124,10 @@ composeApp/src/
 │      ├─ history/                # 历史
 │      │   ├─ HistoryScreen.kt    # 最近阅读列表
 │      │   └─ HistoryViewModel.kt # 历史流与打开类型判断
+│      ├─ settings/               # 设置与离线下载管理
+│      │   ├─ SettingsScreen.kt
+│      │   ├─ OfflineDownloadsScreen.kt
+│      │   └─ OfflineDownloadsViewModel.kt
 │      ├─ settings/               # 设置
 │      │   ├─ SettingsScreen.kt    # 全局阅读偏好 + OPDS 配置入口
 │      │   └─ SettingsViewModel.kt # 漫画/小说默认阅读偏好、OPDS 配置持久化
@@ -229,6 +234,7 @@ flowchart LR
 - [x] **M7++ Mihon 漫画 Source 契约吸收** · 2026-06-26 · 参考本地 `/Users/asukaki/code/Daily/mihon`，保留 KMP 内置源 / 手工 port adapter 路线，不接 Android APK extension 运行时；新增 `SourceCapability` 与 `AuthenticatableSource`，把分页目录、远程漫画、授权、导入、外链能力统一暴露给发现页/书架；CopyManga 通过授权能力预检，漫蛙2/青文等源由接口组合自动推导能力
 - [x] **M7++ copymanga-copy20 其他漫画站点 adapter** · 2026-06-26 · 继续参考本地 `/Users/asukaki/code/Daily/copymanga-copy20` 的 Tachiyomi 扩展反编译结果，新增 `vomic漫+` 与 `包子漫画+`：`vomic漫+` 按扩展的 `/pics/login` 账号密码登录流程换取 `Authorization: Bearer <token>`，设置页只提供登录/清除授权入口，公共层只保存 token、不保存账号密码；`包子漫画+` 使用 JSON 目录 + 网页章节页解析，必要时按扩展同款 app-bypass header 兜底最新章节图片；两者都输出 `RemoteMangaSnapshot`，导入阶段只写作品/章节快照，阅读时按章懒加载图片
 - [x] **M8 漫画阅读性能优化** · 2026-06-26 · 分支 `codex/manga-reader-performance`；导入仍只保存远程漫画章节快照，阅读阶段落地 `RemoteMangaImageRequest` 契约、`RemoteMangaImageLoader` 内存 LRU/磁盘缓存/同页并发去重、章节 manifest FileVault JSON 缓存、横翻/竖滚/双页预取、章末下一章 manifest + 前 2 页预热，以及设置页“清理漫画图片缓存”入口；验证 `testDebugUnitTest`、`compileKotlinMetadata`、`compileKotlinIosSimulatorArm64` 与 `git diff --check`
+- [x] **M8+ 远程漫画离线下载管理** · 2026-07-21 · 分支 `codex/offline-manga-downloads`；书架长按在线漫画可选择部分章节或缓存整本，章节所有图片成功落盘后才写入 FileVault JSON 完整性索引；设置页新增离线下载路由，支持按章节或整本删除，删除书架记录时同步清理对应下载；本地导入和章节化小说继续复用原有离线文件，不复制第二份内容
 - [ ] **M7++ 在线漫画定时追更提醒** · 待办 · 复用手动追更的幂等更新函数，增加平台后台任务或前台启动时批量检查策略；需要先设计检查频率、网络条件、失败退避和用户通知入口
 - [ ] **（远期）M9 视频/动漫播放** · `expect VideoEngine`
 
@@ -285,6 +291,7 @@ flowchart LR
 | 2026-06-26 | 登录态按源声明，不做全局 CookieManager 复制 | CopyManga 继续使用官方 WebView 读取同源 token 并存入 FileVault JSON；后续登录源通过 `AuthenticatableSource` 暴露授权状态与中文提示。发现页导入前先做授权预检，避免把平台 cookie/token 细节扩散到 UI 或通用导入层 |
 | 2026-06-26 | copymanga-copy20 其他站点按 adapter 移植，不运行 APK | `vomic漫+` 的扩展实际是账号登录换 Bearer token，公共层只保存 token，不保存账号密码；`包子漫画+` 没有用户 token 模型，按网页/API 结构解析并保留 app-bypass header 作为图片页兜底。两者继续复用 `sourceId + sourceBookId` 与 `RemoteMangaChapter.id -> ChapterEntity.filePath`，不新增数据库字段 |
 | 2026-06-26 | M8 远程漫画提速只发生在阅读阶段 | 第一性原理上，导入在线漫画是建立本地索引，不应该在导入阶段复制整章图片；本轮把阅读阶段的 `RemoteMangaPage.load` 升级为 `RemoteMangaPage.request`，source 只返回 URL/header，阅读器统一用 Ktor + FileVault 做图片缓存、同页并发去重、预取和 manifest 缓存。暂不改 Room schema，不先切 Coil；Coil 重构作为后续可选 ADR |
+| 2026-07-21 | 主动离线下载与导入语义分离，完整性索引使用 FileVault JSON | 导入仍只建立书架与章节快照，避免默认复制整本远程内容；只有用户在书架明确选择章节或整本时才主动下载。下载索引不放进 `remote-cache`，只在一章全部图片可读取后记录完成，设置页可按章/整本删除；该状态不参与阅读进度，因此不改 Room schema |
 | 2026-05-28 | M5 阅读历史按 30 分钟合并为一次会话 | 历史的核心语义是“连续阅读行为”而不是每次翻页；合并窗口可减少噪音，同时保留 startPage/endPage |
 | 2026-05-28 | M5 书架进度使用进入书架时的 progress 快照 | 避免阅读器内每次进度 upsert 都通过全量 `progress` Flow 触发书架列表重算；书架重新进入时读取最新进度即可 |
 | 2026-05-28 | M5 阅读器退出前 flush 未落库进度 | 翻页保存有 500ms debounce，返回或页面销毁前需要立即落库，避免快速退出丢失历史和进度 |

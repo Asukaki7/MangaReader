@@ -6,6 +6,9 @@ import app.reader.core.FileVault
 import app.reader.core.PickedFile
 import app.reader.data.importer.ImportOrchestrator
 import app.reader.data.repository.BookRepository
+import app.reader.data.repository.MangaDownloadProgress
+import app.reader.data.repository.RemoteMangaDownloadRepository
+import app.reader.data.db.entity.ChapterEntity
 import app.reader.data.source.RemoteMangaSource
 import app.reader.data.source.SourceImporter
 import app.reader.data.source.SourceRegistry
@@ -23,6 +26,7 @@ class LibraryViewModel(
     private val sourceRegistry: SourceRegistry,
     private val sourceImporter: SourceImporter,
     private val fileVault: FileVault,
+    private val downloadRepository: RemoteMangaDownloadRepository,
 ) : ViewModel() {
 
     val books: StateFlow<List<Book>> = repository.observeAllBooks()
@@ -33,6 +37,14 @@ class LibraryViewModel(
 
     private val _updatingBookId = MutableStateFlow<String?>(null)
     val updatingBookId: StateFlow<String?> = _updatingBookId
+
+    private val _downloadSelection = MutableStateFlow<RemoteMangaDownloadSelection?>(null)
+    val downloadSelection: StateFlow<RemoteMangaDownloadSelection?> = _downloadSelection
+
+    private val _downloadingBookId = MutableStateFlow<String?>(null)
+    val downloadingBookId: StateFlow<String?> = _downloadingBookId
+
+    val downloadProgress: StateFlow<MangaDownloadProgress?> = downloadRepository.progress
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
@@ -69,8 +81,48 @@ class LibraryViewModel(
     fun deleteBook(bookId: String) {
         viewModelScope.launch {
             // 删除文件和数据库记录
+            downloadRepository.deleteBook(bookId)
             fileVault.delete(bookId)
             repository.deleteBook(bookId)
+        }
+    }
+
+    fun prepareOfflineDownload(book: Book) {
+        if (!canDownload(book)) {
+            _error.value = "本地导入和章节化小说已保存在设备，无需额外缓存"
+            return
+        }
+        viewModelScope.launch {
+            val chapters = repository.getChapters(book.id).sortedBy { it.index }
+            if (chapters.isEmpty()) {
+                _error.value = "当前作品没有可缓存章节"
+            } else {
+                _downloadSelection.value = RemoteMangaDownloadSelection(book, chapters)
+            }
+        }
+    }
+
+    fun dismissOfflineDownload() {
+        if (_downloadingBookId.value == null) _downloadSelection.value = null
+    }
+
+    fun downloadChapters(book: Book, chapterIds: Set<String>) {
+        if (_downloadingBookId.value != null) return
+        val chapters = _downloadSelection.value?.chapters
+            ?.filter { it.id in chapterIds }
+            .orEmpty()
+        if (chapters.isEmpty()) {
+            _error.value = "请至少选择一个章节"
+            return
+        }
+        viewModelScope.launch {
+            _downloadingBookId.value = book.id
+            _error.value = null
+            runCatching { downloadRepository.download(book, chapters) }
+                .onSuccess { _error.value = "《${book.title}》已缓存 ${chapters.size} 个章节" }
+                .onFailure { _error.value = it.message ?: "离线缓存失败，请稍后重试" }
+            _downloadingBookId.value = null
+            _downloadSelection.value = null
         }
     }
 
@@ -114,6 +166,8 @@ class LibraryViewModel(
             !book.sourceId.isNullOrBlank() &&
             !book.sourceBookId.isNullOrBlank()
 
+    fun canDownload(book: Book): Boolean = canCheckUpdates(book)
+
     fun clearError() {
         _error.value = null
     }
@@ -125,6 +179,11 @@ class LibraryViewModel(
     suspend fun loadCoverBytes(relativePath: String): ByteArray? =
         fileVault.read(relativePath)
 }
+
+data class RemoteMangaDownloadSelection(
+    val book: Book,
+    val chapters: List<ChapterEntity>,
+)
 
 /** 从文件名列表中提取共同前缀作为书名 */
 private fun deriveTitle(names: List<String>): String {

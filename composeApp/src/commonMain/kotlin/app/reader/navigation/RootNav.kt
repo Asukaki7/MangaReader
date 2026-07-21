@@ -37,6 +37,8 @@ import app.reader.feature.reader.novel.NovelReaderScreen
 import app.reader.feature.reader.novel.NovelReaderViewModel
 import app.reader.feature.settings.SettingsScreen
 import app.reader.feature.settings.SettingsViewModel
+import app.reader.feature.settings.OfflineDownloadsScreen
+import app.reader.feature.settings.OfflineDownloadsViewModel
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -144,7 +146,17 @@ private fun ReaderNavHost(
         }
         composable<SettingsRoute> {
             val viewModel = koinViewModel<SettingsViewModel>()
-            SettingsScreen(viewModel = viewModel)
+            SettingsScreen(
+                viewModel = viewModel,
+                onOpenOfflineDownloads = { navController.navigate(OfflineDownloadsRoute) },
+            )
+        }
+        composable<OfflineDownloadsRoute> {
+            val viewModel = koinViewModel<OfflineDownloadsViewModel>()
+            OfflineDownloadsScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+            )
         }
         composable<MangaReaderRoute> { entry ->
             val route: MangaReaderRoute = entry.toRoute()

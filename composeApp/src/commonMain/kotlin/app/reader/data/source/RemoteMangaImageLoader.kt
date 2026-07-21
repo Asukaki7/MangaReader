@@ -21,7 +21,7 @@ import org.jetbrains.compose.resources.decodeToImageBitmap
 
 private const val DEFAULT_MEMORY_CACHE_SIZE = 12
 private const val DEFAULT_MAX_CONCURRENT_LOADS = 2
-private const val REMOTE_CACHE_ROOT = "remote-cache"
+internal const val REMOTE_CACHE_ROOT = "remote-cache"
 
 data class RemoteMangaImageCacheKey(
     val sourceId: String,
@@ -93,6 +93,33 @@ class RemoteMangaImageLoader(
         load(key, request)
     }
 
+    /**
+     * 主动下载单页到离线缓存。只有图片可正常解码时才算成功，避免记录损坏响应。
+     */
+    suspend fun download(key: RemoteMangaImageCacheKey, request: RemoteMangaImageRequest): Boolean =
+        load(key, request) != null
+
+    suspend fun deleteChapter(sourceId: String, sourceBookId: String, chapterId: String) {
+        deletePath(
+            listOf(
+                REMOTE_CACHE_ROOT,
+                sourceId.safeCacheSegment(),
+                sourceBookId.safeCacheSegment(),
+                chapterId.safeCacheSegment(),
+            ).joinToString("/"),
+        )
+    }
+
+    suspend fun deleteBook(sourceId: String, sourceBookId: String) {
+        deletePath(
+            listOf(
+                REMOTE_CACHE_ROOT,
+                sourceId.safeCacheSegment(),
+                sourceBookId.safeCacheSegment(),
+            ).joinToString("/"),
+        )
+    }
+
     suspend fun clearCache() {
         val pendingLoads = mutex.withLock {
             val pending = inFlight.values.toList()
@@ -104,6 +131,14 @@ class RemoteMangaImageLoader(
         pendingLoads.forEach { it.cancel() }
         pendingLoads.joinAll()
         fileVault.delete(REMOTE_CACHE_ROOT)
+    }
+
+    private suspend fun deletePath(path: String) {
+        mutex.withLock {
+            memoryCache.keys.filter { it.startsWith("$path/") }.forEach { memoryCache.remove(it) }
+            memoryOrder.removeAll { it.startsWith("$path/") }
+        }
+        fileVault.delete(path)
     }
 
     private suspend fun loadFromNetwork(
@@ -157,7 +192,7 @@ class RemoteMangaImageLoader(
     }
 }
 
-private fun String.safeCacheSegment(): String =
+internal fun String.safeCacheSegment(): String =
     replace(Regex("""[\\/:*?"<>|]"""), "_")
         .replace(Regex("""\s+"""), "_")
         .take(80)

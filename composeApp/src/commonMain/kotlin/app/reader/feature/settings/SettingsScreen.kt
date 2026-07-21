@@ -47,7 +47,10 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel) {
+fun SettingsScreen(
+    viewModel: SettingsViewModel,
+    onOpenOfflineDownloads: () -> Unit,
+) {
     val state by viewModel.state.collectAsState()
     val platform = remember { currentPlatform() }
     var vomicIdentity by remember { mutableStateOf("") }
@@ -243,12 +246,15 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                 supportingContent = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "清理远程漫画阅读时产生的图片与章节列表缓存；不会删除书架、阅读进度或授权信息。",
+                            text = "管理主动下载的远程漫画章节，或清理全部图片与章节列表缓存；不会删除书架、阅读进度或授权信息。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        OutlinedButton(onClick = onOpenOfflineDownloads) {
+                            Text("管理离线下载")
+                        }
                         OutlinedButton(onClick = viewModel::clearRemoteMangaCache) {
-                            Text("清理漫画图片缓存")
+                            Text("清理全部漫画缓存")
                         }
                         state.remoteMangaCacheMessage?.let { message ->
                             Text(

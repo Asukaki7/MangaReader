@@ -7,7 +7,6 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-private const val REMOTE_CACHE_ROOT = "remote-cache"
 private const val REMOTE_MANIFEST_DIRECTORY = "$REMOTE_CACHE_ROOT/manifest"
 
 data class RemoteMangaManifestKey(
@@ -62,6 +61,20 @@ class RemoteMangaManifestRepository(
         val pages = load()
         write(key, pages)
         return pages
+    }
+
+    suspend fun deleteChapter(sourceId: String, sourceBookId: String, chapterId: String) {
+        fileVault.delete(RemoteMangaManifestKey(sourceId, sourceBookId, chapterId).relativePath)
+    }
+
+    suspend fun deleteBook(sourceId: String, sourceBookId: String) {
+        fileVault.delete(
+            listOf(
+                REMOTE_MANIFEST_DIRECTORY,
+                sourceId.safeManifestSegment(),
+                sourceBookId.safeManifestSegment(),
+            ).joinToString("/"),
+        )
     }
 }
 

@@ -13,7 +13,7 @@ import app.reader.data.repository.OpdsPreferences
 import app.reader.data.repository.OpdsPreferencesRepository
 import app.reader.data.repository.SourceAuthPreferences
 import app.reader.data.repository.SourceAuthPreferencesRepository
-import app.reader.data.source.RemoteMangaImageLoader
+import app.reader.data.repository.RemoteMangaDownloadRepository
 import app.reader.data.source.remote.VOMIC_MH_SOURCE_ID
 import app.reader.data.source.remote.VOMIC_MH_SOURCE_NAME
 import app.reader.data.source.remote.VomicMhAuthenticator
@@ -44,7 +44,7 @@ class SettingsViewModel(
     private val opdsPreferencesRepository: OpdsPreferencesRepository,
     private val copyMangaPreferencesRepository: CopyMangaPreferencesRepository,
     private val sourceAuthPreferencesRepository: SourceAuthPreferencesRepository,
-    private val remoteMangaImageLoader: RemoteMangaImageLoader,
+    private val remoteMangaDownloadRepository: RemoteMangaDownloadRepository,
     private val vomicMhAuthenticator: VomicMhAuthenticator,
 ) : ViewModel() {
 
@@ -220,8 +220,8 @@ class SettingsViewModel(
     fun clearRemoteMangaCache() {
         viewModelScope.launch {
             val message = try {
-                remoteMangaImageLoader.clearCache()
-                "已清理漫画图片缓存"
+                remoteMangaDownloadRepository.clearAll()
+                "已清理漫画图片缓存与离线下载"
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

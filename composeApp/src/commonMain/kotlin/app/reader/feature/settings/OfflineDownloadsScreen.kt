@@ -1,0 +1,138 @@
+package app.reader.feature.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import app.reader.data.repository.DownloadedMangaBook
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OfflineDownloadsScreen(
+    viewModel: OfflineDownloadsViewModel,
+    onBack: () -> Unit,
+) {
+    val downloads by viewModel.downloads.collectAsState()
+    val deleting by viewModel.deleting.collectAsState()
+    var deleteBook by remember { mutableStateOf<DownloadedMangaBook?>(null) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("离线下载") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        if (downloads.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("还没有主动下载的漫画", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "在书架长按在线漫画，选择「离线缓存」。本地导入与章节化小说本身已可离线阅读。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        } else {
+            LazyColumn(modifier = Modifier.fillMaxSize().padding(padding)) {
+                downloads.forEach { book ->
+                    item(key = "book-${book.bookId}") {
+                        ListItem(
+                            headlineContent = { Text(book.title) },
+                            supportingContent = { Text("已下载 ${book.chapters.size} 个章节") },
+                            trailingContent = {
+                                TextButton(enabled = !deleting, onClick = { deleteBook = book }) {
+                                    Text("删除整本", color = MaterialTheme.colorScheme.error)
+                                }
+                            },
+                        )
+                    }
+                    items(book.chapters, key = { "${book.bookId}-${it.chapterId}" }) { chapter ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(chapter.title, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    "${chapter.pageCount} 页",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            TextButton(
+                                enabled = !deleting,
+                                onClick = { viewModel.deleteChapter(book.bookId, chapter.chapterId) },
+                            ) {
+                                Text("删除")
+                            }
+                        }
+                    }
+                    item(key = "divider-${book.bookId}") { HorizontalDivider() }
+                }
+            }
+        }
+    }
+
+    deleteBook?.let { book ->
+        AlertDialog(
+            onDismissRequest = { if (!deleting) deleteBook = null },
+            title = { Text("删除整本离线内容") },
+            text = { Text("将删除《${book.title}》已下载的全部章节，但不会移除书架记录和阅读进度。") },
+            confirmButton = {
+                TextButton(
+                    enabled = !deleting,
+                    onClick = {
+                        viewModel.deleteBook(book.bookId)
+                        deleteBook = null
+                    },
+                ) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !deleting, onClick = { deleteBook = null }) { Text("取消") }
+            },
+        )
+    }
+}

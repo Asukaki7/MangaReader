@@ -28,6 +28,9 @@ data object HistoryRoute : ReaderRoute
 data object SettingsRoute : ReaderRoute
 
 @Serializable
+data object OfflineDownloadsRoute : ReaderRoute
+
+@Serializable
 data class MangaReaderRoute(val bookId: String) : ReaderRoute
 
 @Serializable
