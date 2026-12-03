@@ -82,6 +82,7 @@ static NSArray<NSValue *> *MRNovelPageRanges(NSAttributedString *text, CGSize si
     [super viewDidLoad];
     __weak typeof(self) weakSelf = self;
     [self installChromeWithClose:^{ [weakSelf closeReader]; } bookmark:^{ [weakSelf.session bookmark]; }];
+    [self applyChromeDark:(self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) barTint:UIColor.systemBackgroundColor];
 
     UICollectionViewFlowLayout *layout = [[UICollectionViewFlowLayout alloc] init];
     layout.scrollDirection = UICollectionViewScrollDirectionHorizontal;
@@ -204,7 +205,7 @@ static NSArray<NSValue *> *MRNovelPageRanges(NSAttributedString *text, CGSize si
         foreground = [UIColor colorWithWhite:0.86 alpha:1];
     }
     BOOL darkPage = state.preferences.theme == ComposeAppNovelReaderTheme.night || state.preferences.theme == ComposeAppNovelReaderTheme.oled;
-    self.navigationController.overrideUserInterfaceStyle = darkPage ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+    [self applyChromeDark:darkPage barTint:background];
     self.view.backgroundColor = background;
     self.pagesView.backgroundColor = background;
     NSMutableParagraphStyle *paragraph = [[NSMutableParagraphStyle alloc] init];
@@ -234,21 +235,23 @@ static NSArray<NSValue *> *MRNovelPageRanges(NSAttributedString *text, CGSize si
     [self.pagesView.collectionViewLayout invalidateLayout];
     [self.pagesView reloadData];
     [self.pagesView layoutIfNeeded];
-    if (ranges.count == 0) {
-        return;
-    }
-    NSUInteger target = chapterEnd ? ranges.count - 1 : MIN((NSUInteger)MAX(0, fallbackPage), ranges.count - 1);
-    if (!chapterEnd && offset != NSNotFound) {
-        target = ranges.count - 1;
-        for (NSUInteger index = 0; index < ranges.count; index++) {
-            if ((NSUInteger)offset < NSMaxRange(ranges[index].rangeValue)) {
-                target = index;
-                break;
+    if (ranges.count > 0) {
+        NSUInteger target = chapterEnd ? ranges.count - 1 : MIN((NSUInteger)MAX(0, fallbackPage), ranges.count - 1);
+        if (!chapterEnd && offset != NSNotFound) {
+            target = ranges.count - 1;
+            for (NSUInteger index = 0; index < ranges.count; index++) {
+                if ((NSUInteger)offset < NSMaxRange(ranges[index].rangeValue)) {
+                    target = index;
+                    break;
+                }
             }
         }
+        [self.session setPageCountCount:(int32_t)ranges.count];
+        [self showPage:(NSInteger)target];
     }
-    [self.session setPageCountCount:(int32_t)ranges.count];
-    [self showPage:(NSInteger)target];
+    [self configureControls];
+    __weak typeof(self) weakSelf = self;
+    [self showLoading:self.state.isLoading error:self.state.errorMessage retry:^{ [weakSelf.session retry]; }];
 }
 
 - (void)showPage:(NSInteger)page {
@@ -273,11 +276,23 @@ static NSArray<NSValue *> *MRNovelPageRanges(NSAttributedString *text, CGSize si
     BOOL ready = !self.layingOut && self.pages.count > 0 && !state.isLoading;
     [self updateBookmark:state.isCurrentPageBookmarked enabled:ready];
     __weak typeof(self) weakSelf = self;
-    dispatch_block_t previous = ready && (state.currentPage > 0 || state.currentChapterIndex > 0)
-        ? ^{ [weakSelf moveBy:-1]; } : nil;
-    dispatch_block_t next = ready && ((NSUInteger)state.currentPage + 1 < self.pages.count || state.currentChapterIndex + 1 < state.chapterCount)
-        ? ^{ [weakSelf moveBy:1]; } : nil;
-    [self updatePosition:state.currentPage total:ready ? (NSInteger)self.pages.count : 0 previous:previous next:next];
+    BOOL hasChapters = state.chapterCount > 1;
+    dispatch_block_t previousChapter = nil;
+    dispatch_block_t nextChapter = nil;
+    if (ready && state.currentChapterIndex > 0) {
+        NSInteger target = state.currentChapterIndex - 1;
+        previousChapter = ^{ [weakSelf.session setChapterIndex:(int32_t)target]; };
+    }
+    if (ready && state.currentChapterIndex + 1 < state.chapterCount) {
+        NSInteger target = state.currentChapterIndex + 1;
+        nextChapter = ^{ [weakSelf.session setChapterIndex:(int32_t)target]; };
+    }
+    [self updatePosition:state.currentPage
+                   total:ready ? (NSInteger)self.pages.count : 0
+                reversed:NO
+             hasChapters:hasChapters
+         previousChapter:previousChapter
+             nextChapter:nextChapter];
 
     UIAction *toc = [UIAction actionWithTitle:@"章节目录" image:[UIImage systemImageNamed:@"list.bullet"] identifier:nil
                                     handler:^(__kindof UIAction *action) { [weakSelf openChapters]; }];
@@ -315,10 +330,15 @@ static NSArray<NSValue *> *MRNovelPageRanges(NSAttributedString *text, CGSize si
     }
 }
 
+- (void)previewPage:(NSInteger)page {
+    if (self.layingOut || page < 0 || (NSUInteger)page >= self.pages.count) return;
+    [self.pagesView scrollToItemAtIndexPath:[NSIndexPath indexPathForItem:page inSection:0]
+                         atScrollPosition:UICollectionViewScrollPositionCenteredHorizontally animated:NO];
+}
+
 - (void)jumpToPage:(NSInteger)page {
     if (self.layingOut || page < 0 || (NSUInteger)page >= self.pages.count) return;
     [self showPage:page];
-    [self pageTurnFeedback];
 }
 
 - (void)openChapters {
@@ -374,7 +394,6 @@ static NSArray<NSValue *> *MRNovelPageRanges(NSAttributedString *text, CGSize si
         NSInteger page = (NSInteger)lround(self.pagesView.contentOffset.x / width);
         if (page != self.state.currentPage) {
             [self recordPage:page];
-            [self pageTurnFeedback];
         }
     }
 }

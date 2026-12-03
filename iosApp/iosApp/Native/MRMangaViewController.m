@@ -203,6 +203,7 @@ static UIImage *MRMangaImageFromURL(NSURL *url, CGFloat targetWidth) {
     self.view.backgroundColor = UIColor.blackColor;
     __weak typeof(self) weakSelf = self;
     [self installChromeWithClose:^{ [weakSelf closeReader]; } bookmark:^{ [weakSelf.session bookmark]; }];
+    [self applyChromeDark:YES barTint:nil];
     self.layout = [[UICollectionViewFlowLayout alloc] init];
     self.layout.scrollDirection = UICollectionViewScrollDirectionHorizontal;
     self.pages = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:self.layout];
@@ -327,15 +328,23 @@ static UIImage *MRMangaImageFromURL(NSURL *url, CGFloat targetWidth) {
     BOOL ready = !state.isLoading && state.totalPages > 0;
     [self updateBookmark:state.isCurrentPageBookmarked enabled:ready];
     __weak typeof(self) weakSelf = self;
-    dispatch_block_t previous = nil;
-    dispatch_block_t next = nil;
-    if (ready && (state.currentPage / self.pagesPerItem > 0 || state.currentChapterIndex > 0)) {
-        previous = ^{ [weakSelf moveBy:-1]; };
+    BOOL hasChapters = state.chapterCount > 1;
+    dispatch_block_t previousChapter = nil;
+    dispatch_block_t nextChapter = nil;
+    if (ready && state.currentChapterIndex > 0) {
+        NSInteger target = state.currentChapterIndex - 1;
+        previousChapter = ^{ [weakSelf.session setChapterIndex:(int32_t)target]; };
     }
-    if (ready && (state.currentPage / self.pagesPerItem + 1 < self.itemCount || state.currentChapterIndex + 1 < state.chapterCount)) {
-        next = ^{ [weakSelf moveBy:1]; };
+    if (ready && state.currentChapterIndex + 1 < state.chapterCount) {
+        NSInteger target = state.currentChapterIndex + 1;
+        nextChapter = ^{ [weakSelf.session setChapterIndex:(int32_t)target]; };
     }
-    [self updatePosition:state.currentPage total:ready ? state.totalPages : 0 previous:previous next:next];
+    [self updatePosition:state.currentPage
+                   total:ready ? state.totalPages : 0
+                reversed:self.reversesPaging
+             hasChapters:hasChapters
+         previousChapter:previousChapter
+             nextChapter:nextChapter];
 
     UIAction *toc = [UIAction actionWithTitle:@"章节目录" image:[UIImage systemImageNamed:@"list.bullet"] identifier:nil
         handler:^(__kindof UIAction *action) { [weakSelf openChapters]; }];
@@ -377,11 +386,15 @@ static UIImage *MRMangaImageFromURL(NSURL *url, CGFloat targetWidth) {
     }
 }
 
+- (void)previewPage:(NSInteger)page {
+    if (page < 0 || page >= self.state.totalPages || self.state.isLoading) return;
+    [self scrollToLogicalPage:page];
+}
+
 - (void)jumpToPage:(NSInteger)page {
     if (page < 0 || page >= self.state.totalPages || self.state.isLoading) return;
     [self scrollToLogicalPage:page];
     [self.session setPageIndex:(int32_t)page];
-    [self pageTurnFeedback];
 }
 
 - (void)openChapters {
@@ -509,7 +522,6 @@ static UIImage *MRMangaImageFromURL(NSURL *url, CGFloat targetWidth) {
         NSInteger page = [self logicalGroupForDisplayItem:path.item] * self.pagesPerItem;
         if (page != self.state.currentPage) {
             [self.session setPageIndex:(int32_t)page];
-            [self pageTurnFeedback];
         }
     }
 }
