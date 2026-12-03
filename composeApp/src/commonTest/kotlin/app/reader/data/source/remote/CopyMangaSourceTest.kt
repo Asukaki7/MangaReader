@@ -107,7 +107,7 @@ class CopyMangaSourceTest {
 
         val headers = requestedHeaders.first()
         assertEquals("Token reader-token", headers[HttpHeaders.Authorization])
-        assertEquals("https://2025copy.com", headers["Origin"])
+        assertEquals("https://www.copy5000.com", headers["Origin"])
         assertEquals("2025.11.21", headers["Version"])
         assertEquals("0", headers["Region"])
         assertEquals("0", headers["Webp"])
@@ -156,7 +156,7 @@ class CopyMangaSourceTest {
         assertEquals("page_0001.jpg", pages[0].fileName)
         assertEquals(0, imageRequests)
         assertEquals("https://img.example.test/one.jpg", pages[0].request.url)
-        assertEquals("https://www.copy3000.com/", pages[0].request.headers[HttpHeaders.Referrer])
+        assertEquals("https://www.copy5000.com/", pages[0].request.headers[HttpHeaders.Referrer])
         assertEquals(0, imageRequests)
     }
 
@@ -204,6 +204,7 @@ private fun mockCopyMangaClient(
 ): HttpClient = HttpClient(
     MockEngine { request ->
         val path = request.url.encodedPath
+        if (path.startsWith("/api/")) assertEquals("api.copy5000.com", request.url.host)
         onRequest(path, request.headers)
         val content = when {
             path == "/api/v3/comic/demo/group/default/chapters" &&

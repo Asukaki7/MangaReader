@@ -105,6 +105,10 @@ private fun mockVomicClient(
 ): HttpClient = HttpClient(
     MockEngine { request ->
         val path = request.url.encodedPath
+        if (path.startsWith("/pics/")) {
+            assertEquals("https", request.url.protocol.name)
+            assertEquals("api.vomicmh.com", request.url.host)
+        }
         onRequest(path, request.headers[HttpHeaders.Authorization])
         val content = when {
             path == "/pics/c/getCartoonList" -> VOMIC_CATALOG_JSON

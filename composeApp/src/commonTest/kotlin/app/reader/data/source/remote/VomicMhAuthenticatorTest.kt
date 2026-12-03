@@ -34,7 +34,7 @@ class VomicMhAuthenticatorTest {
         assertEquals(
             listOf(
                 VomicLoginRequest(
-                    path = "/pics/login",
+                    url = "https://api.vomicmh.com/pics/login",
                     method = HttpMethod.Post,
                     bodyText = "identity=user%40example.com&password=secret",
                     nameHeader = "pics",
@@ -76,7 +76,7 @@ class VomicMhAuthenticatorTest {
 }
 
 private data class VomicLoginRequest(
-    val path: String,
+    val url: String,
     val method: HttpMethod,
     val bodyText: String,
     val nameHeader: String?,
@@ -91,7 +91,7 @@ private fun mockVomicLoginClient(
     MockEngine { request ->
         onRequest(
             VomicLoginRequest(
-                path = request.url.encodedPath,
+                url = request.url.toString(),
                 method = request.method,
                 bodyText = request.body.toBodyText(),
                 nameHeader = request.headers["name"],

@@ -7,10 +7,11 @@ import kotlin.test.assertNull
 
 class CopyMangaAuthTest {
     @Test
-    fun usesCopy3000AsPrimaryAuthEntryWithFallbacks() {
-        assertEquals("https://www.copy3000.com/h5", COPY_MANGA_AUTH_URL)
+    fun usesCopy5000AsPrimaryAuthEntryWithFallbacks() {
+        assertEquals("https://www.copy5000.com/h5", COPY_MANGA_AUTH_URL)
         assertContentEquals(
             listOf(
+                "https://www.copy5000.com/h5",
                 "https://www.copy3000.com/h5",
                 "https://www.2025copy.com/h5",
                 "https://www.2026copy.com/h5",
@@ -23,7 +24,7 @@ class CopyMangaAuthTest {
 
     @Test
     fun extractsHostFromAuthUrl() {
-        assertEquals("www.copy3000.com", copyMangaAuthHost("https://www.copy3000.com/h5"))
+        assertEquals("www.copy5000.com", copyMangaAuthHost("https://www.copy5000.com/h5"))
         assertEquals("www.copy20.com", copyMangaAuthHost("https://www.copy20.com"))
     }
 

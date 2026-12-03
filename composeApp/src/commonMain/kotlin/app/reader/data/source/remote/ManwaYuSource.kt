@@ -26,7 +26,7 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-private const val MANWAYU_ORIGIN = "https://manwayu.cc"
+private const val MANWAYU_ORIGIN = "https://manwauu.cc"
 private const val MANWAYU_PAGE_SIZE = 36
 private const val MANWAYU_SEARCH_PAGE_SIZE = 20
 private const val MANWAYU_IMAGE_PAGE_SIZE = 9999
