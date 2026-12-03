@@ -3,14 +3,21 @@
 > 本文件是项目的「架构北极星」。当上下文打满或新成员（含 AI Agent）介入时，先读这里。
 > 任何 PR 涉及【新增模块 / 新增 expect / 改变路由 / 改变表结构 / 引入新依赖】必须同步更新对应小节。
 
-最近更新：M8++ 书架轻量追更修复——定位 CopyManga 最后章节且每次启动只检查一次
+最近更新：默认 iOS 界面已完成 UIKit 切换，书库文件操作已接入 Objective-C。
+
+## iOS 原生化分支
+
+- `iosApp/iosApp/Native/` 由 Objective-C 管理 UIKit Scene、标签、书架、发现、历史、设置、下载和漫画／小说阅读器。漫画正文使用 ImageIO / PDFKit，小说用 TextKit 排版，位置信息以 UTF-16 字符偏移在 iOS 屏幕尺寸变化时恢复。
+- `composeApp/src/iosMain/kotlin/app/reader/nativeui/` 提供页面状态、可取消观察及现有读写操作。Room 继续管理 `Documents/reader.db`，书源、授权、导入编排、下载和阅读进度仍复用共享逻辑。原生小说保存自己的分页锚点，Room 中的阅读位置和历史仍能由旧入口读取。
+- `MRBookFileBackend` 执行 UIKit 宿主的书库文件读写，沿用 `Documents/books` 和原数据格式。文件访问由 Kotlin IO dispatcher 调度，使用 Foundation 原子写入，并检查相对路径是否留在书库。
+- Android 使用原有 Compose 导航。iOS 最低版本仍为 18.2，iOS 26 及以上的系统标签栏和工具栏使用 Liquid Glass。完整阶段状态、数据兼容与发布门槛见 [原生 iOS 迁移计划](docs/design-ios-native-migration.md)。
 
 ---
 
 ## 1. 项目愿景与范围
 
 - 一款基于 Kotlin Multiplatform + Compose Multiplatform 的**漫画 / 小说 / 视频**三合一阅读器。
-- **iOS 一等公民**，Android 作为附赠端共享同一份 Compose UI。
+- **iOS 一等公民**，在迁移分支逐步使用 Objective-C / UIKit。Android 继续使用 Compose UI。
 - 当前阶段：**先做漫画与小说**；视频/动漫播放（M9）远期。
 - 资源来源：**MVP 仅本地导入**（PDF / `.cbz/.zip` / 图片夹 / `.txt` / `.epub`）；远程刮削留作插件化接口预留，由 M6/M7 接入。
 
@@ -18,7 +25,7 @@
 
 | Platform | Status | Build target |
 |---|---|---|
-| iOS (arm64 / sim-arm64) | First-class | `:composeApp:linkPodReleaseFrameworkIosArm64` 等 |
+| iOS (arm64 / sim-arm64) | First-class | `iosApp` shared scheme |
 | Android | Secondary | `:composeApp:assembleDebug` |
 | Desktop / Web | 不在范围内 | — |
 
@@ -241,6 +248,7 @@ flowchart LR
 - [x] **M8+ 缓存交互去重与短反馈** · 2026-07-21 · 分支 `codex/download-cache-ux`；缓存加入与删除统一使用约 1.4 秒短 Snackbar；章节选择读取完整下载索引，已缓存章节显示“已缓存”并禁用勾选，“缓存整本”只提交未缓存章节；Repository 下载入口再次按索引过滤，防止 UI 状态竞争造成重复网络请求
 - [x] **M8++ 发现页排行榜与默认排序** · 2026-07-21 · 分支 `codex/discovery-ranking-sort`；新增 `RankedCatalogSource` 能力，只为源站明确返回推荐/人气/热度顺序的目录显示榜单与连续名次：拷贝漫画为推荐榜、漫蛙2为人气榜、vomic漫+ 为热度榜；默认保留跨分页源站顺序，可切换书名排序，搜索时明确显示“源站相关度”，没有排行契约的源不伪造榜单
 - [x] **M7++ 启动时轻量追更提示** · 2026-07-21 · 分支 `codex/lightweight-manga-update-check`，顺序修复分支 `codex/fix-copymanga-latest-check`；书架先渲染本地数据，进入后延迟 800ms 由应用级 Repository 串行探测，且每个应用进程最多执行一次。新增 `LightweightRemoteMangaUpdateSource` 契约；CopyManga 先用 `limit=1&offset=0` 读取章节总数，再以最后一个 offset 读取真正最新章，至多传输两条元数据，不调用 `fetchContent()`、不拉取整本目录或正文。只有发现不同远端章节才写入 FileVault JSON 备注并保留首次发现时间，重复探测不刷新时间；手动追平或删除书籍时清除备注
+- [x] **在线漫画源入口修复** · 2026-12-02 · 拷贝使用 `copy5000.com`，Vomic 目录、登录和阅读统一使用 `api.vomicmh.com` 的 HTTPS 接口，包子迁移到 `tw.webmota.com`，漫蛙使用 `manwauu.cc` 直连，避免旧域名重定向影响目录 POST。保留源 ID 和章节标识，包子旧书架章节链接按路径交给当前域名解析。
 - [ ] **M7++ 平台定时追更与通知** · 待办 · 当前只在每次应用进程启动后的首次书架加载时探测一次；跨进程定时检查仍需设计网络条件、失败退避、Android WorkManager、iOS BGTask 和用户通知入口
 - [ ] **（远期）M9 视频/动漫播放** · `expect VideoEngine`
 

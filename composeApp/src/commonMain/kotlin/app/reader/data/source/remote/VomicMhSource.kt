@@ -25,7 +25,7 @@ import kotlinx.serialization.json.Json
 
 const val VOMIC_MH_SOURCE_ID = "vomicmh"
 const val VOMIC_MH_SOURCE_NAME = "vomic漫+"
-internal const val VOMIC_API_ORIGIN = "http://43.143.245.32/pics"
+internal const val VOMIC_API_ORIGIN = "https://api.vomicmh.com/pics"
 private const val VOMIC_WEB_ORIGIN = "https://vomicmh.com"
 private const val VOMIC_PAGE_SIZE = 12
 private const val VOMIC_SEARCH_PAGE_SIZE = 10

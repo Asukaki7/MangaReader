@@ -13,6 +13,7 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class BaoziManhuaSourceTest {
@@ -62,18 +63,35 @@ class BaoziManhuaSourceTest {
     }
 
     @Test
-    fun loadRemoteMangaPagesParsesAmpStateImages() = runTest {
+    fun catalogReportsHttpRejectionInsteadOfEmptyResults() = runTest {
+        val client = HttpClient(MockEngine {
+            respond(
+                content = """{"error":"challenge_required","challenge_url":"/verify"}""",
+                status = HttpStatusCode.Forbidden,
+                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        })
+        val source = BaoziManhuaSource(client)
+
+        val error = assertFailsWith<IllegalStateException> { source.catalog() }
+
+        assertTrue(error.message.orEmpty().contains("HTTP 403"))
+    }
+
+    @Test
+    fun loadRemoteMangaPagesRestoresLegacyUrlAndFollowsPagination() = runTest {
         val source = BaoziManhuaSource(mockBaoziClient())
 
         val pages = source.loadRemoteMangaPages(
             sourceBookId = "baozi-100",
-            sourceChapterId = "/comic/chapter/baozi-100/1_1.html",
+            sourceChapterId = "https://www.baozimh.com/comic/chapter/baozi-100/1_1.html",
         )
 
-        assertEquals(2, pages.size)
+        assertEquals(3, pages.size)
+        assertEquals("https://img.example.test/baozi-three.jpg", pages.last().request.url)
         assertEquals("page_0001.jpg", pages[0].fileName)
         assertEquals("https://img.example.test/baozi-one.jpg", pages[0].request.url)
-        assertEquals("https://www.baozimh.com/", pages[0].request.headers[HttpHeaders.Referrer])
+        assertEquals("https://tw.webmota.com/", pages[0].request.headers[HttpHeaders.Referrer])
     }
 
     @Test
@@ -94,7 +112,7 @@ class BaoziManhuaSourceTest {
         assertEquals("page_0001.jpg", pages[0].fileName)
         assertTrue(requestedPaths.any { it == "/baozimhapp/comic/chapter/baozi-100/1_2.html" })
         assertEquals("https://img.example.test/baozi-three.jpg", pages[0].request.url)
-        assertEquals("https://www.baozimh.com/", pages[0].request.headers[HttpHeaders.Referrer])
+        assertEquals("https://tw.webmota.com/", pages[0].request.headers[HttpHeaders.Referrer])
     }
 }
 
@@ -111,12 +129,14 @@ private fun mockBaoziClient(
 ): HttpClient = HttpClient(
     MockEngine { request ->
         val path = request.url.encodedPath
+        if (path.startsWith("/comic/")) assertEquals("tw.webmota.com", request.url.host)
         onRequest(path)
         val content = when {
             path == "/api/bzmhq/amp_comic_list" -> BAOZI_CATALOG_JSON
             path == "/search" -> BAOZI_SEARCH_HTML
             path == "/comic/baozi-100" -> BAOZI_DETAIL_HTML
             path == "/comic/chapter/baozi-100/1_1.html" -> BAOZI_CHAPTER_ONE_HTML
+            path == "/comic/chapter/baozi-100/1_1_2.html" -> BAOZI_CHAPTER_NEXT_PAGE_HTML
             path == "/comic/chapter/baozi-100/1_2.html" -> BAOZI_CHAPTER_TWO_HTML
             path == "/baozimhapp/comic/chapter/baozi-100/1_2.html" -> BAOZI_APP_CHAPTER_TWO_HTML
             path.endsWith("/baozi-one.jpg") -> "baozi-image-one"
@@ -166,7 +186,8 @@ private const val BAOZI_DETAIL_HTML = """
     <div class="comics-chapters">
       <a href="/comic/chapter/baozi-100/2_1.html">第二卷 第 1 话</a>
       <a href="/comic/chapter/baozi-100/1_2.html">第 2 话</a>
-      <a href="/comic/chapter?comic_id=baozi-100&amp;section_slot=1&amp;chapter_slot=1">第 1 话</a>
+      <a href="/user/page_direct?comic_id=baozi-100&amp;section_slot=1&amp;chapter_slot=1">第 1 话</a>
+      <a href="/user/operation_v2?op=set_bookmark&amp;comic_id=baozi-100&amp;chapter_slot=0">加入收藏</a>
     </div>
   </body>
 </html>
@@ -181,8 +202,17 @@ private const val BAOZI_CHAPTER_ONE_HTML = """
     <amp-state id="chapter1Src">
       <script type="application/json">{"url":"https:\/\/img.example.test\/baozi-two.jpg"}</script>
     </amp-state>
+    <div class="next_chapter">
+      <a href="https://cn.webmota.com/comic/chapter/baozi-100/1_1_2.html">点击进入下一页</a>
+    </div>
   </body>
 </html>
+"""
+
+private const val BAOZI_CHAPTER_NEXT_PAGE_HTML = """
+<amp-state id="chapter2Src">
+  <script type="application/json">{"url":"https://img.example.test/baozi-three.jpg"}</script>
+</amp-state>
 """
 
 private const val BAOZI_CHAPTER_TWO_HTML = """

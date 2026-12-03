@@ -5,14 +5,11 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-/**
- * 拷贝漫画 Web 域名切换比较频繁。
- *
- * 第一性原理上，登录页必须先通过系统 TLS 校验，后续 JavaScript 才有机会读取同源
- * localStorage 中的登录态。`copy20` 在 iOS 上可能因证书/连接问题失败，因此优先使用
- * 当前可通过 TLS 校验的 `copy3000`，并保留旧入口用于用户手动兜底。
- */
+internal const val COPY_MANGA_WEB_ORIGIN = "https://www.copy5000.com"
+
+/** 登录页与 API 的 Origin 使用同一主入口，历史入口保留给手动切换。 */
 val COPY_MANGA_AUTH_URLS: List<String> = listOf(
+    "$COPY_MANGA_WEB_ORIGIN/h5",
     "https://www.copy3000.com/h5",
     "https://www.2025copy.com/h5",
     "https://www.2026copy.com/h5",

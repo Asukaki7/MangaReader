@@ -444,12 +444,22 @@ class MangaReaderViewModel(
     }
 
     suspend fun loadRemotePage(pageIndex: Int): ImageBitmap? {
+        val (key, page) = resolveRemotePage(pageIndex) ?: return null
+        return remoteImageLoader.load(key, page.request)
+    }
+
+    internal suspend fun loadRemotePageFile(pageIndex: Int, forceRefresh: Boolean): String? {
+        val (key, page) = resolveRemotePage(pageIndex) ?: return null
+        return remoteImageLoader.loadFilePath(key, page.request, forceRefresh)
+    }
+
+    private fun resolveRemotePage(pageIndex: Int): Pair<RemoteMangaImageCacheKey, RemoteMangaPage>? {
         val currentState = _state.value
         val book = currentBook ?: return null
         val chapter = currentRemoteChapter(currentState) ?: return null
         val page = currentState.remotePages.getOrNull(pageIndex) ?: return null
-        val cacheKey = remoteImageCacheKey(book, chapter, page) ?: return null
-        return remoteImageLoader.load(cacheKey, page.request)
+        val key = remoteImageCacheKey(book, chapter, page) ?: return null
+        return key to page
     }
 
     private fun remoteImageCacheKey(

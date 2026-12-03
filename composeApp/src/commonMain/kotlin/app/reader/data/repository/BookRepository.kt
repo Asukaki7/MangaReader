@@ -11,7 +11,7 @@ import app.reader.domain.model.BookType
 import app.reader.domain.model.Chapter
 import app.reader.domain.model.ReadingProgress
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 
 class BookRepository(
     private val bookDao: BookDao,
@@ -19,8 +19,8 @@ class BookRepository(
     private val progressDao: ProgressDao,
 ) {
     fun observeAllBooks(): Flow<List<Book>> =
-        bookDao.observeAll().map { books ->
-            val progressByBook = progressDao.getAll().associateBy { it.bookId }
+        combine(bookDao.observeAll(), progressDao.observeAll()) { books, progress ->
+            val progressByBook = progress.associateBy { it.bookId }
             books.map { book -> book.toDomain(progressByBook[book.id]) }
                 .sortedWith(compareByDescending<Book> { it.lastReadAt }.thenByDescending { it.addedAt })
         }

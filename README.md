@@ -1,6 +1,6 @@
 # MangaReader
 
-基于 Kotlin Multiplatform + Compose Multiplatform 的漫画 / 小说阅读器，当前目标平台为 iOS 与 Android。iOS 是一等公民，Android 用同一份 Compose UI 作为共享验证端。
+面向 iOS 和 Android 的漫画与小说阅读器。iOS 使用 Objective-C / UIKit，Android 使用 Compose Multiplatform，两端目前共享 Kotlin 书源、导入和数据库逻辑。
 
 ## 当前能力
 
@@ -8,7 +8,7 @@
 - 漫画阅读：横向翻页、RTL、韩漫竖滚、双页平铺、缩放、进度记忆。
 - 小说阅读：TXT 编码兼容、实时分页、字号/行距/主题、字数百分比进度。
 - 阅读体验：历史、书签、常亮、自定义亮度、触感、错误恢复。
-- 发现页：Mock 源、Gutendex 公有领域小说源、可配置 OPDS 漫画源。
+- 发现页：多个在线漫画与小说源、Gutendex 公有领域小说源，以及可配置的 OPDS 漫画源。
 - M7+：远程来源回链、下载去重、OPDS（Komga/Kavita）Feed URL 配置。
 
 ## 构建
@@ -25,7 +25,7 @@ Android Debug 包：
 JAVA_HOME=/opt/homebrew/opt/openjdk ./gradlew :composeApp:assembleDebug
 ```
 
-iOS 可在 Xcode 打开 `iosApp/iosApp.xcodeproj` 运行；Xcode Run Script 已内置 JDK 查找逻辑。
+iOS 在 Xcode 中打开 `iosApp/iosApp.xcodeproj`，运行 `iosApp` scheme 即可体验原生界面和阅读器。最低版本为 iOS 18.2，iOS 26 及以上由系统渲染 Liquid Glass。Debug scheme 可以添加启动参数 `--compose-ui`，用于对照原 Compose 界面和同一份数据。 [iOS 迁移计划](docs/design-ios-native-migration.md)
 
 ## OPDS 配置
 

@@ -15,12 +15,13 @@ import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.encodeURLQueryComponent
+import io.ktor.http.isSuccess
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 
-private const val BAOZI_ORIGIN = "https://www.baozimh.com"
+private const val BAOZI_ORIGIN = "https://tw.webmota.com"
 private const val BAOZI_STATIC_ORIGIN = "https://static-tw.baozimh.com"
 private const val BAOZI_APP_ORIGIN = "https://appgb-vdkr.baozimh.com"
 private const val BAOZI_PAGE_SIZE = 36
@@ -117,16 +118,16 @@ class BaoziManhuaSource(
     private suspend fun loadChapterImageUrls(sourceChapterId: String): List<String> {
         val images = mutableListOf<String>()
         val visited = mutableSetOf<String>()
-        var nextUrl: String? = normalizeBaoziUrl(sourceChapterId)
-        while (nextUrl != null && visited.add(nextUrl)) {
-            val html = client.baoziGet(nextUrl).bodyAsText()
+        // 旧书架可能保存了绝对链接，章节路径统一交给当前站点解析。
+        var nextPath = sourceChapterId.toBaoziChapterPath().takeIf(String::isNotBlank)
+        while (nextPath != null && visited.add(nextPath)) {
+            val html = client.baoziGet("$BAOZI_ORIGIN$nextPath").bodyAsText()
             val pageImages = parseBaoziAmpImageUrls(html).ifEmpty {
-                val path = baoziPathFromUrl(nextUrl)
-                val bypassHtml = client.baoziAppBypassGet(path).bodyAsText()
-                parseBaoziDataSrcImageUrls(bypassHtml)
+                val fallbackHtml = client.baoziAppBypassGet(nextPath).bodyAsText()
+                parseBaoziDataSrcImageUrls(fallbackHtml)
             }
             images += pageImages
-            nextUrl = parseBaoziNextPageUrl(html)
+            nextPath = parseBaoziNextPagePath(html)
         }
         return images.distinct()
     }
@@ -183,6 +184,9 @@ private suspend fun HttpClient.baoziGet(url: String) = get(url) {
     header(HttpHeaders.Accept, "text/html,application/json;q=0.9,*/*;q=0.8")
     header(HttpHeaders.UserAgent, BAOZI_USER_AGENT)
     header(HttpHeaders.Referrer, "$BAOZI_ORIGIN/")
+}.also { response ->
+    // 源站的 JSON 拒绝响应没有 items，否则会被解析成空目录。
+    check(response.status.isSuccess()) { "包子漫画+ 源站请求失败（HTTP ${response.status.value}）" }
 }
 
 private suspend fun HttpClient.baoziAppBypassGet(path: String) = get("$BAOZI_APP_ORIGIN/baozimhapp$path") {
@@ -279,23 +283,23 @@ private fun parseBaoziDataSrcImageUrls(html: String): List<String> =
         .filter { it.isNotBlank() }
         .toList()
 
-private fun parseBaoziNextPageUrl(html: String): String? =
+private fun parseBaoziNextPagePath(html: String): String? =
     BAOZI_NEXT_PAGE_REGEX.find(html)
         ?.groupValues
         ?.get(1)
+        ?.decodeBaoziHtmlEntities()
+        ?.toBaoziChapterPath()
         ?.takeIf(String::isNotBlank)
-        ?.let(::normalizeBaoziUrl)
 
 private fun String.toBaoziChapterPath(): String {
     val href = trim()
-    if (!href.contains("/comic/chapter/") && !href.contains("comic_id=")) return ""
     val comicId = href.queryParameter("comic_id")
     val sectionSlot = href.queryParameter("section_slot")
     val chapterSlot = href.queryParameter("chapter_slot")
     if (!comicId.isNullOrBlank() && !sectionSlot.isNullOrBlank() && !chapterSlot.isNullOrBlank()) {
         return "/comic/chapter/$comicId/${sectionSlot}_$chapterSlot.html"
     }
-    return baoziPathFromUrl(href)
+    return baoziPathFromUrl(href).takeIf { it.startsWith("/comic/chapter/") }.orEmpty()
 }
 
 private fun BaoziChapterDraft.chapterSlotForSort(): BaoziChapterSlot {

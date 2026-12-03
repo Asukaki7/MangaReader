@@ -288,12 +288,30 @@ private fun WKWebView.loadCopyMangaAuthUrl(url: String) {
     }
 }
 
-private fun WKWebView.readCopyMangaAuthToken(onResult: (CopyMangaAuthResult) -> Unit) {
+internal fun WKWebView.readCopyMangaAuthToken(
+    allowedHosts: Set<String>? = null,
+    onResult: (CopyMangaAuthResult) -> Unit,
+) {
+    fun isAllowedPage(): Boolean =
+        allowedHosts == null || (URL?.scheme == "https" && URL?.host in allowedHosts)
+
+    if (!isAllowedPage()) {
+        onResult(CopyMangaAuthResult.Failure("请在拷贝漫画的登录页面完成授权"))
+        return
+    }
     configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies ->
+        if (!isAllowedPage()) {
+            onResult(CopyMangaAuthResult.Failure("请在拷贝漫画的登录页面完成授权"))
+            return@getAllCookies
+        }
         val cookieToken = cookies
             ?.filterIsInstance<NSHTTPCookie>()
             ?.firstNotNullOfOrNull { cookie ->
                 if (!cookie.name.equals("token", ignoreCase = true)) return@firstNotNullOfOrNull null
+                val domain = cookie.domain.trimStart('.')
+                if (allowedHosts != null && allowedHosts.none { it == domain || it.endsWith(".$domain") }) {
+                    return@firstNotNullOfOrNull null
+                }
                 extractCopyMangaTokenFromAuthPayload(cookie.value)
             }
         if (!cookieToken.isNullOrBlank()) {
@@ -302,7 +320,9 @@ private fun WKWebView.readCopyMangaAuthToken(onResult: (CopyMangaAuthResult) -> 
         }
 
         evaluateJavaScript(COPY_MANGA_AUTH_TOKEN_SCRIPT) { payload, error ->
-            val result = if (error != null) {
+            val result = if (!isAllowedPage()) {
+                CopyMangaAuthResult.Failure("请在拷贝漫画的登录页面完成授权")
+            } else if (error != null) {
                 CopyMangaAuthResult.Failure("读取拷贝漫画登录态失败，请重试")
             } else {
                 val token = extractCopyMangaTokenFromAuthPayload(payload?.toString())

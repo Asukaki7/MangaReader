@@ -28,7 +28,7 @@ class ManwaYuSourceTest {
         assertEquals("699", book.id)
         assertEquals("错撩", book.title)
         assertEquals("绿绿绿酱", book.author)
-        assertEquals("https://manwayu.cc/comic/699", book.sourceUrl)
+        assertEquals("https://manwauu.cc/comic/699", book.sourceUrl)
         assertEquals("https://example.test/cover.jpg", (book.cover as CoverRef.Remote).url)
         assertTrue(book.summary.orEmpty().contains("在线漫画源"))
     }
@@ -59,13 +59,14 @@ class ManwaYuSourceTest {
         assertEquals(2, pages.size)
         assertEquals("page_0001.jpg", pages[0].fileName)
         assertEquals("https://img.example.test/one.jpg", pages[0].request.url)
-        assertEquals("https://manwayu.cc/comic/1728", pages[0].request.headers[HttpHeaders.Referrer])
+        assertEquals("https://manwauu.cc/comic/1728", pages[0].request.headers[HttpHeaders.Referrer])
     }
 }
 
 private fun mockManwaClient(onRequest: (String) -> Unit = {}): HttpClient = HttpClient(
     MockEngine { request ->
         val path = request.url.encodedPath
+        if (path.startsWith("/api/")) assertEquals("manwauu.cc", request.url.host)
         onRequest(path)
         val content = when {
             request.method == HttpMethod.Post && path == "/api/cate" -> MANWA_CATEGORY_JSON

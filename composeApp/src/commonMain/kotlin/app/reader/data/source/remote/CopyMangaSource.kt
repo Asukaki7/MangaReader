@@ -1,5 +1,6 @@
 package app.reader.data.source.remote
 
+import app.reader.core.COPY_MANGA_WEB_ORIGIN
 import app.reader.data.repository.CopyMangaTokenProvider
 import app.reader.data.source.RemoteMangaImageRequest
 import app.reader.data.source.AuthenticatableSource
@@ -25,9 +26,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 
-private const val COPY_MANGA_API_ORIGIN = "https://api.copy3000.com"
-private const val COPY_MANGA_WEB_ORIGIN = "https://www.copy3000.com"
-private const val COPY_MANGA_API_ORIGIN_HEADER = "https://2025copy.com"
+private const val COPY_MANGA_API_ORIGIN = "https://api.copy5000.com"
 private const val COPY_MANGA_PLATFORM = "1"
 private const val COPY_MANGA_PAGE_SIZE = 21
 private const val COPY_MANGA_CHAPTER_PAGE_SIZE = 500
@@ -420,7 +419,7 @@ private suspend fun HttpClient.copyMangaGet(url: String, token: String? = null) 
     header(HttpHeaders.Accept, "application/json")
     header(HttpHeaders.AcceptLanguage, "en-US,en;q=0.9,zh-TW;q=0.8,zh;q=0.7")
     header(HttpHeaders.UserAgent, COPY_MANGA_USER_AGENT)
-    header("Origin", COPY_MANGA_API_ORIGIN_HEADER)
+    header("Origin", COPY_MANGA_WEB_ORIGIN)
     header("Version", "2025.11.21")
     header("Region", "0")
     header("Webp", "0")
