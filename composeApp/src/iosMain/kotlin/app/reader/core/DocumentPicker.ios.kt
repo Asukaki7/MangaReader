@@ -200,14 +200,14 @@ private class IosDocumentPickerLauncher(
 // ── 工具函数 ──
 
 @OptIn(ExperimentalForeignApi::class)
-private fun NSURL.readAsPickedFile(): PickedFile? {
-    startAccessingSecurityScopedResource()
+internal fun NSURL.readAsPickedFile(): PickedFile? {
+    val hasSecurityAccess = startAccessingSecurityScopedResource()
     try {
         val name = lastPathComponent ?: "unknown"
         val nsData = NSData.dataWithContentsOfURL(this) ?: return null
         return nsDataToByteArray(nsData)?.let { PickedFile(name, it) }
     } finally {
-        stopAccessingSecurityScopedResource()
+        if (hasSecurityAccess) stopAccessingSecurityScopedResource()
     }
 }
 

@@ -64,6 +64,7 @@ fun LibraryScreen(
     onOpenManga: (String) -> Unit,
     onOpenNovel: (String) -> Unit,
     onOpenOfflineDownloads: () -> Unit,
+    showTopBar: Boolean = true,
 ) {
     val books by viewModel.books.collectAsState()
     val importing by viewModel.importing.collectAsState()
@@ -114,7 +115,7 @@ fun LibraryScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            if (showTopBar) TopAppBar(
                 title = { Text("书架") },
                 actions = {
                     if (downloadTask?.isRunning == true) {

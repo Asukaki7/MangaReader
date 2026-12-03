@@ -3,14 +3,21 @@
 > 本文件是项目的「架构北极星」。当上下文打满或新成员（含 AI Agent）介入时，先读这里。
 > 任何 PR 涉及【新增模块 / 新增 expect / 改变路由 / 改变表结构 / 引入新依赖】必须同步更新对应小节。
 
-最近更新：M8++ 书架轻量追更修复——定位 CopyManga 最后章节且每次启动只检查一次
+最近更新：iOS 原生化阶段 1，引入 Objective-C / UIKit 启动和导航，迁移书架及历史。
+
+## iOS 原生化分支
+
+- `iosApp/iosApp/Native/` 由 Objective-C 管理 UIKit Scene、标签导航和导航栈。原生书架和历史消费共享 Repository，单文件导入复用原有导入器。
+- `composeApp/src/iosMain/kotlin/app/reader/nativeui/` 提供 UIKit 所需的 DTO 和可取消观察，以及发现、设置、书架管理、离线下载和阅读器的过渡入口。组成关系是 `UIKit → 过渡接口 → 共享业务`。
+- 原生和 Compose 入口共用现有 App 容器。Room 继续管理 `Documents/reader.db`，FileVault 继续管理 `Documents/books`。Android 仍使用现有 Compose 导航，公用页面通过默认参数保留原有标题栏。
+- 原生 UI 从 iOS 18.2 可运行。iOS 26 及以上的标准标题栏和标签栏随系统使用 Liquid Glass。完整阶段目标、数据兼容与发布门槛见 [原生 iOS 迁移计划](docs/design-ios-native-migration.md)。
 
 ---
 
 ## 1. 项目愿景与范围
 
 - 一款基于 Kotlin Multiplatform + Compose Multiplatform 的**漫画 / 小说 / 视频**三合一阅读器。
-- **iOS 一等公民**，Android 作为附赠端共享同一份 Compose UI。
+- **iOS 一等公民**，在迁移分支逐步使用 Objective-C / UIKit。Android 继续使用 Compose UI。
 - 当前阶段：**先做漫画与小说**；视频/动漫播放（M9）远期。
 - 资源来源：**MVP 仅本地导入**（PDF / `.cbz/.zip` / 图片夹 / `.txt` / `.epub`）；远程刮削留作插件化接口预留，由 M6/M7 接入。
 
@@ -18,7 +25,7 @@
 
 | Platform | Status | Build target |
 |---|---|---|
-| iOS (arm64 / sim-arm64) | First-class | `:composeApp:linkPodReleaseFrameworkIosArm64` 等 |
+| iOS (arm64 / sim-arm64) | First-class | `iosApp` shared scheme |
 | Android | Secondary | `:composeApp:assembleDebug` |
 | Desktop / Web | 不在范围内 | — |
 

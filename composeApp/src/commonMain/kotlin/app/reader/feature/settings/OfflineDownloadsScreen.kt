@@ -43,6 +43,7 @@ import app.reader.designsystem.BriefSnackbarEffect
 fun OfflineDownloadsScreen(
     viewModel: OfflineDownloadsViewModel,
     onBack: () -> Unit,
+    showTopBar: Boolean = true,
 ) {
     val downloads by viewModel.downloads.collectAsState()
     val deleting by viewModel.deleting.collectAsState()
@@ -54,7 +55,7 @@ fun OfflineDownloadsScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
+            if (showTopBar) TopAppBar(
                 title = { Text("离线下载") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
