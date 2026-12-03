@@ -1,12 +1,17 @@
 #import "MRShelfViewController.h"
 #import "MRBookCell.h"
+#import "MRChapterPickerViewController.h"
+@import PhotosUI;
 @import UniformTypeIdentifiers;
 
-@interface MRShelfViewController () <UICollectionViewDelegateFlowLayout, UISearchResultsUpdating, UISearchControllerDelegate, UIDocumentPickerDelegate>
+@interface MRShelfViewController () <UICollectionViewDelegateFlowLayout, UISearchResultsUpdating, UISearchControllerDelegate, UIDocumentPickerDelegate, PHPickerViewControllerDelegate>
 @property (nonatomic, strong) ComposeAppNativeReaderBridge *bridge;
 @property (nonatomic, copy) MROpenBookHandler openBook;
 @property (nonatomic, copy) dispatch_block_t openDownloads;
-@property (nonatomic, copy) dispatch_block_t manageShelf;
+@property (nonatomic, strong) ComposeAppNativeLibrarySession *library;
+@property (nonatomic, strong) ComposeAppNativeReaderObservation *actionsObservation;
+@property (nonatomic, strong) ComposeAppNativeLibraryActionState *actions;
+@property (nonatomic, weak) UINavigationController *chapterPicker;
 @property (nonatomic, strong) ComposeAppNativeReaderObservation *observation;
 @property (nonatomic, strong) ComposeAppNativeShelfState *shelf;
 @property (nonatomic, copy) NSString *loadError;
@@ -22,8 +27,7 @@
 
 - (instancetype)initWithBridge:(ComposeAppNativeReaderBridge *)bridge
                       openBook:(MROpenBookHandler)openBook
-                 openDownloads:(dispatch_block_t)openDownloads
-                   manageShelf:(dispatch_block_t)manageShelf {
+                 openDownloads:(dispatch_block_t)openDownloads {
     UICollectionViewFlowLayout *layout = [[UICollectionViewFlowLayout alloc] init];
     layout.minimumInteritemSpacing = 14;
     layout.minimumLineSpacing = 18;
@@ -33,7 +37,6 @@
         _bridge = bridge;
         _openBook = [openBook copy];
         _openDownloads = [openDownloads copy];
-        _manageShelf = [manageShelf copy];
         _visibleItems = @[];
         _coverCache = [[NSCache alloc] init];
         _coverCache.totalCostLimit = 24 * 1024 * 1024;
@@ -54,6 +57,13 @@
     }];
     [self setUpNavigation];
     [self loadShelf];
+
+    self.library = [[ComposeAppNativeLibrarySession alloc] init];
+    __weak typeof(self) weakSelf = self;
+    self.actionsObservation = [self.library observeCallback:^(ComposeAppNativeLibraryActionState *state) {
+        weakSelf.actions = state;
+        [weakSelf showLibraryAction];
+    }];
 }
 
 - (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
@@ -65,6 +75,8 @@
 
 - (void)dealloc {
     [self.observation cancel];
+    [self.actionsObservation cancel];
+    [self.library close];
 }
 
 - (void)setUpNavigation {
@@ -82,29 +94,21 @@
     if (@available(iOS 26.0, *)) {
         importStyle = UIBarButtonItemStyleProminent;
     }
+    __weak typeof(self) weakSelf = self;
+    UIAction *file = [UIAction actionWithTitle:@"导入文件" image:[UIImage systemImageNamed:@"folder"] identifier:nil
+                                      handler:^(__kindof UIAction *action) { [weakSelf presentImportPicker]; }];
+    UIAction *photos = [UIAction actionWithTitle:@"导入照片" image:[UIImage systemImageNamed:@"photo.on.rectangle"] identifier:nil
+                                        handler:^(__kindof UIAction *action) { [weakSelf presentPhotoPicker]; }];
     self.importItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"plus"]
-                                                      style:importStyle
-                                                     target:self
-                                                     action:@selector(presentImportPicker)];
-    self.importItem.accessibilityLabel = @"导入文件";
+                                                       menu:[UIMenu menuWithChildren:@[file, photos]]];
+    self.importItem.style = importStyle;
+    self.importItem.accessibilityLabel = @"导入";
     self.downloadsItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"arrow.down.circle"]
                                                          style:UIBarButtonItemStylePlain
                                                         target:self
                                                         action:@selector(showDownloads)];
     self.downloadsItem.accessibilityLabel = @"离线下载";
-
-    __weak typeof(self) weakSelf = self;
-    UIAction *manage = [UIAction actionWithTitle:@"管理书架" image:[UIImage systemImageNamed:@"slider.horizontal.3"]
-                                     identifier:nil handler:^(__kindof UIAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (self != nil) {
-            self.manageShelf();
-        }
-    }];
-    UIMenu *menu = [UIMenu menuWithChildren:@[manage]];
-    UIBarButtonItem *more = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"ellipsis"] menu:menu];
-    more.accessibilityLabel = @"更多书架操作";
-    self.navigationItem.rightBarButtonItems = @[self.importItem, self.downloadsItem, more];
+    self.navigationItem.rightBarButtonItems = @[self.importItem, self.downloadsItem];
 }
 
 - (void)loadShelf {
@@ -196,6 +200,84 @@
     [self presentViewController:picker animated:YES completion:nil];
 }
 
+- (void)presentPhotoPicker {
+    if (self.isImporting || self.presentedViewController != nil) {
+        return;
+    }
+
+    PHPickerConfiguration *configuration = [[PHPickerConfiguration alloc] init];
+    configuration.selectionLimit = 0;
+    configuration.selection = PHPickerConfigurationSelectionOrdered;
+    configuration.filter = PHPickerFilter.imagesFilter;
+    PHPickerViewController *picker = [[PHPickerViewController alloc] initWithConfiguration:configuration];
+    picker.delegate = self;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results {
+    if (results.count == 0) {
+        [picker dismissViewControllerAnimated:YES completion:nil];
+        return;
+    }
+
+    self.importing = YES;
+    self.importItem.enabled = NO;
+    [self updateVisibleItems];
+
+    // 系统提供的 URL 只在回调期间有效，复制到本次导入的目录并按选择顺序命名。
+    NSURL *directory = [NSFileManager.defaultManager.temporaryDirectory URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+    NSError *directoryError = nil;
+    if (![NSFileManager.defaultManager createDirectoryAtURL:directory withIntermediateDirectories:NO attributes:nil error:&directoryError]) {
+        [picker dismissViewControllerAnimated:YES completion:^{
+            [self finishImportWithError:directoryError.localizedDescription picker:nil];
+        }];
+        return;
+    }
+
+    [picker dismissViewControllerAnimated:YES completion:^{
+        [self collectPhotos:results directory:directory];
+    }];
+}
+
+- (void)collectPhotos:(NSArray<PHPickerResult *> *)results directory:(NSURL *)directory {
+    dispatch_group_t group = dispatch_group_create();
+    NSMutableDictionary<NSNumber *, NSURL *> *files = [NSMutableDictionary dictionary];
+    [results enumerateObjectsUsingBlock:^(PHPickerResult *result, NSUInteger index, BOOL *stop) {
+        dispatch_group_enter(group);
+        [result.itemProvider loadFileRepresentationForTypeIdentifier:UTTypeImage.identifier completionHandler:^(NSURL *source, NSError *error) {
+            if (source != nil) {
+                NSString *extension = source.pathExtension.length > 0 ? source.pathExtension : @"jpg";
+                NSString *name = [NSString stringWithFormat:@"image_%08lu.%@", (unsigned long)index + 1, extension];
+                NSURL *target = [directory URLByAppendingPathComponent:name];
+                if ([NSFileManager.defaultManager copyItemAtURL:source toURL:target error:nil]) {
+                    @synchronized (files) {
+                        files[@(index)] = target;
+                    }
+                }
+            }
+            dispatch_group_leave(group);
+        }];
+    }];
+
+    dispatch_group_notify(group, dispatch_get_main_queue(), ^{
+        if (files.count != results.count) {
+            [NSFileManager.defaultManager removeItemAtURL:directory error:nil];
+            [self finishImportWithError:@"部分照片无法读取，请重新选择。" picker:nil];
+            return;
+        }
+        NSMutableArray<NSURL *> *ordered = [NSMutableArray arrayWithCapacity:results.count];
+        for (NSUInteger index = 0; index < results.count; index++) {
+            [ordered addObject:files[@(index)]];
+        }
+        [self.bridge importImagesUrls:ordered title:@"照片漫画" completion:^(NSString *error) {
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+                [NSFileManager.defaultManager removeItemAtURL:directory error:nil];
+            });
+            [self finishImportWithError:error picker:nil];
+        }];
+    });
+}
+
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     NSURL *url = urls.firstObject;
     if (url == nil || self.isImporting) {
@@ -233,7 +315,7 @@
     }]) {
         return;
     }
-    if (self.presentedViewController == picker) {
+    if (picker != nil && self.presentedViewController == picker) {
         [picker dismissViewControllerAnimated:YES completion:showAlert];
     } else {
         showAlert();
@@ -261,19 +343,81 @@
     return cell;
 }
 
+- (UIContextMenuConfiguration *)collectionView:(UICollectionView *)collectionView
+      contextMenuConfigurationForItemsAtIndexPaths:(NSArray<NSIndexPath *> *)indexPaths point:(CGPoint)point {
+    NSIndexPath *indexPath = indexPaths.firstObject;
+    if (indexPath == nil) {
+        return nil;
+    }
+    ComposeAppNativeShelfItem *book = self.visibleItems[(NSUInteger)indexPath.item];
+    __weak typeof(self) weakSelf = self;
+    return [UIContextMenuConfiguration configurationWithIdentifier:book.bookId previewProvider:nil
+        actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggested) {
+        NSMutableArray<UIAction *> *actions = [NSMutableArray array];
+        if (book.supportsRemoteActions) {
+            UIAction *update = [UIAction actionWithTitle:@"检查更新" image:[UIImage systemImageNamed:@"arrow.clockwise"]
+                identifier:nil handler:^(__kindof UIAction *action) { [weakSelf.library checkUpdatesBookId:book.bookId]; }];
+            if (weakSelf.actions.checkingBookId != nil) {
+                update.attributes = UIMenuElementAttributesDisabled;
+            }
+            [actions addObject:update];
+            [actions addObject:[UIAction actionWithTitle:@"离线缓存" image:[UIImage systemImageNamed:@"arrow.down.circle"]
+                identifier:nil handler:^(__kindof UIAction *action) { [weakSelf.library prepareDownloadsBookId:book.bookId]; }]];
+        }
+        UIAction *delete = [UIAction actionWithTitle:@"删除作品" image:[UIImage systemImageNamed:@"trash"]
+            identifier:nil handler:^(__kindof UIAction *action) { [weakSelf confirmDelete:book]; }];
+        delete.attributes = UIMenuElementAttributesDestructive;
+        [actions addObject:delete];
+        return [UIMenu menuWithTitle:book.title children:actions];
+    }];
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    [self showLibraryAction];
+}
+
+- (void)showLibraryAction {
+    if (self.view.window == nil || self.presentedViewController != nil) {
+        return;
+    }
+    if (self.actions.message.length > 0) {
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:nil message:self.actions.message preferredStyle:UIAlertControllerStyleAlert];
+        [self.library clearMessage];
+        [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+    } else if (self.actions.selection != nil && self.chapterPicker == nil) {
+        __weak typeof(self) weakSelf = self;
+        MRChapterPickerViewController *picker = [[MRChapterPickerViewController alloc] initWithSelection:self.actions.selection completion:^(NSSet<NSString *> *chapterIDs) {
+            if (chapterIDs.count > 0) {
+                [weakSelf.library downloadChapterIds:chapterIDs];
+            }
+            [weakSelf.library dismissDownloads];
+        }];
+        UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:picker];
+        navigation.modalPresentationStyle = UIModalPresentationPageSheet;
+        navigation.modalInPresentation = YES;
+        self.chapterPicker = navigation;
+        [self presentViewController:navigation animated:YES completion:nil];
+    }
+}
+
+- (void)confirmDelete:(ComposeAppNativeShelfItem *)book {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"删除作品？"
+        message:book.title preferredStyle:UIAlertControllerStyleAlert];
+    ComposeAppNativeLibrarySession *library = self.library;
+    [alert addAction:[UIAlertAction actionWithTitle:@"删除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        [library deleteBookId:book.bookId];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
 - (CGSize)collectionView:(UICollectionView *)collectionView
                   layout:(UICollectionViewLayout *)collectionViewLayout
   sizeForItemAtIndexPath:(NSIndexPath *)indexPath {
-    CGFloat width = MAX(1.0, CGRectGetWidth(collectionView.layoutMarginsGuide.layoutFrame));
-    BOOL isAccessibilitySize = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
-    CGFloat minimumWidth = isAccessibilitySize ? 210.0 : 132.0;
     CGFloat spacing = ((UICollectionViewFlowLayout *)collectionViewLayout).minimumInteritemSpacing;
-    CGFloat columns = MAX(1.0, MIN(6.0, floor((width + spacing) / (minimumWidth + spacing))));
-    CGFloat itemWidth = floor((width - (columns - 1.0) * spacing) / columns);
-    UIFont *title = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
-    UIFont *detail = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
-    CGFloat itemHeight = ceil(itemWidth * 1.32 + title.lineHeight * 2.0 + detail.lineHeight + 12.0);
-    return CGSizeMake(itemWidth, itemHeight);
+    return [MRBookCell itemSizeForCollectionView:collectionView spacing:spacing];
 }
 
 - (void)collectionView:(UICollectionView *)collectionView didSelectItemAtIndexPath:(NSIndexPath *)indexPath {

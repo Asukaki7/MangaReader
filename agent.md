@@ -3,14 +3,14 @@
 > 本文件是项目的「架构北极星」。当上下文打满或新成员（含 AI Agent）介入时，先读这里。
 > 任何 PR 涉及【新增模块 / 新增 expect / 改变路由 / 改变表结构 / 引入新依赖】必须同步更新对应小节。
 
-最近更新：iOS 原生化阶段 1，引入 Objective-C / UIKit 启动和导航，迁移书架及历史。
+最近更新：默认 iOS 界面已完成 UIKit 切换，书库文件操作已接入 Objective-C。
 
 ## iOS 原生化分支
 
-- `iosApp/iosApp/Native/` 由 Objective-C 管理 UIKit Scene、标签导航和导航栈。原生书架和历史消费共享 Repository，单文件导入复用原有导入器。
-- `composeApp/src/iosMain/kotlin/app/reader/nativeui/` 提供 UIKit 所需的 DTO 和可取消观察，以及发现、设置、书架管理、离线下载和阅读器的过渡入口。组成关系是 `UIKit → 过渡接口 → 共享业务`。
-- 原生和 Compose 入口共用现有 App 容器。Room 继续管理 `Documents/reader.db`，FileVault 继续管理 `Documents/books`。Android 仍使用现有 Compose 导航，公用页面通过默认参数保留原有标题栏。
-- 原生 UI 从 iOS 18.2 可运行。iOS 26 及以上的标准标题栏和标签栏随系统使用 Liquid Glass。完整阶段目标、数据兼容与发布门槛见 [原生 iOS 迁移计划](docs/design-ios-native-migration.md)。
+- `iosApp/iosApp/Native/` 由 Objective-C 管理 UIKit Scene、标签、书架、发现、历史、设置、下载和漫画／小说阅读器。漫画正文使用 ImageIO / PDFKit，小说用 TextKit 排版，位置信息以 UTF-16 字符偏移在 iOS 屏幕尺寸变化时恢复。
+- `composeApp/src/iosMain/kotlin/app/reader/nativeui/` 提供页面状态、可取消观察及现有读写操作。Room 继续管理 `Documents/reader.db`，书源、授权、导入编排、下载和阅读进度仍复用共享逻辑。原生小说保存自己的分页锚点，Room 中的阅读位置和历史仍能由旧入口读取。
+- `MRBookFileBackend` 执行 UIKit 宿主的书库文件读写，沿用 `Documents/books` 和原数据格式。文件访问由 Kotlin IO dispatcher 调度，使用 Foundation 原子写入，并检查相对路径是否留在书库。
+- Android 使用原有 Compose 导航。iOS 最低版本仍为 18.2，iOS 26 及以上的系统标签栏和工具栏使用 Liquid Glass。完整阶段状态、数据兼容与发布门槛见 [原生 iOS 迁移计划](docs/design-ios-native-migration.md)。
 
 ---
 

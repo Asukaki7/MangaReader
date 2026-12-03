@@ -1,4 +1,5 @@
 #import "MRSceneDelegate.h"
+#import "MRBookFileBackend.h"
 
 @interface MRAppDelegate : UIResponder <UIApplicationDelegate>
 @end
@@ -6,6 +7,7 @@
 @implementation MRAppDelegate
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary<UIApplicationLaunchOptionsKey, id> *)launchOptions {
+    [ComposeAppFileVault_iosKt installNativeFileBackendBackend:[[MRBookFileBackend alloc] init]];
     [NSNotificationCenter.defaultCenter addObserver:self
                                           selector:@selector(restoreLegacyScene:)
                                               name:UISceneWillConnectNotification

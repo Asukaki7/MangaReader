@@ -50,7 +50,6 @@ import kotlin.math.roundToInt
 fun SettingsScreen(
     viewModel: SettingsViewModel,
     onOpenOfflineDownloads: () -> Unit,
-    showTopBar: Boolean = true,
 ) {
     val state by viewModel.state.collectAsState()
     val platform = remember { currentPlatform() }
@@ -64,7 +63,7 @@ fun SettingsScreen(
         }
     }
     Scaffold(
-        topBar = { if (showTopBar) TopAppBar(title = { Text("设置") }) },
+        topBar = { TopAppBar(title = { Text("设置") }) },
     ) { padding ->
         Column(
             modifier = Modifier

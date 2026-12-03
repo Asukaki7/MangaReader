@@ -1,5 +1,10 @@
 #import "MRRootTabBarController.h"
 #import "MRHistoryViewController.h"
+#import "MRDiscoveryViewController.h"
+#import "MRDownloadsViewController.h"
+#import "MRSettingsViewController.h"
+#import "MRMangaViewController.h"
+#import "MRNovelViewController.h"
 #import "MRShelfViewController.h"
 
 @interface MRRootTabBarController ()
@@ -27,19 +32,12 @@
                           identifier:@"shelf" viewControllerProvider:^UIViewController *(UITab *tab) {
             MRShelfViewController *shelf = [[MRShelfViewController alloc] initWithBridge:weakSelf.bridge
                                                                               openBook:openBook
-                                                                         openDownloads:openDownloads
-                                                                           manageShelf:^{
-                [weakSelf openShelfManagement];
-            }];
+                                                                         openDownloads:openDownloads];
             return [weakSelf navigationWithRoot:shelf title:tab.title];
         }],
         [[UITab alloc] initWithTitle:@"发现" image:[UIImage systemImageNamed:@"safari"]
                           identifier:@"discovery" viewControllerProvider:^UIViewController *(UITab *tab) {
-            UIViewController *content = [ComposeAppNativeComposeScreens.shared discoveryOnOpenManga:^(NSString *bookID) {
-                openBook(bookID, NO);
-            } onOpenNovel:^(NSString *bookID) {
-                openBook(bookID, YES);
-            }];
+            UIViewController *content = [[MRDiscoveryViewController alloc] initWithOpenBook:openBook];
             return [weakSelf navigationWithRoot:content title:tab.title];
         }],
         [[UITab alloc] initWithTitle:@"历史" image:[UIImage systemImageNamed:@"clock"]
@@ -50,7 +48,7 @@
         }],
         [[UITab alloc] initWithTitle:@"设置" image:[UIImage systemImageNamed:@"gearshape"]
                           identifier:@"settings" viewControllerProvider:^UIViewController *(UITab *tab) {
-            UIViewController *content = [ComposeAppNativeComposeScreens.shared settingsOnOpenDownloads:openDownloads];
+            UIViewController *content = [[MRSettingsViewController alloc] initWithOpenDownloads:openDownloads];
             return [weakSelf navigationWithRoot:content title:tab.title];
         }],
     ];
@@ -78,27 +76,15 @@
         [weakSelf dismissViewControllerAnimated:YES completion:nil];
     };
     UIViewController *reader = isNovel
-        ? [ComposeAppNativeComposeScreens.shared novelBookId:bookID onClose:closeReader]
-        : [ComposeAppNativeComposeScreens.shared mangaBookId:bookID onClose:closeReader];
-    // 过渡期由原阅读器保存进度后关闭，避免交互式下拉绕过原有退出逻辑。
-    reader.modalPresentationStyle = UIModalPresentationFullScreen;
-    [self presentViewController:reader animated:YES completion:nil];
-}
-
-- (void)openShelfManagement {
-    __weak typeof(self) weakSelf = self;
-    UIViewController *content = [ComposeAppNativeComposeScreens.shared manageShelfOnOpenManga:^(NSString *bookID) {
-        [weakSelf openBook:bookID isNovel:NO];
-    } onOpenNovel:^(NSString *bookID) {
-        [weakSelf openBook:bookID isNovel:YES];
-    } onOpenDownloads:^{
-        [weakSelf openDownloads];
-    }];
-    [self pushContent:content title:@"管理书架"];
+        ? [[MRNovelViewController alloc] initWithBookID:bookID close:closeReader]
+        : [[MRMangaViewController alloc] initWithBookID:bookID close:closeReader];
+    UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:reader];
+    navigation.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self presentViewController:navigation animated:YES completion:nil];
 }
 
 - (void)openDownloads {
-    [self pushContent:[ComposeAppNativeComposeScreens.shared downloads] title:@"离线下载"];
+    [self pushContent:[[MRDownloadsViewController alloc] init] title:@"离线下载"];
 }
 
 - (void)pushContent:(UIViewController *)content title:(NSString *)title {

@@ -89,6 +89,20 @@ class RemoteMangaImageLoader(
         return deferred.await()
     }
 
+    /** UIKit 从原始缓存文件解码，沿用同一套鉴权请求、并发控制与磁盘缓存。 */
+    internal suspend fun loadFilePath(
+        key: RemoteMangaImageCacheKey,
+        request: RemoteMangaImageRequest,
+        forceRefresh: Boolean,
+    ): String? {
+        val path = key.relativePath
+        if (forceRefresh || !fileVault.exists(path)) {
+            // 文件可能已被缓存清理，内存位图命中不足以给 UIKit 提供可读路径。
+            if (load(key, request, forceRefresh = true) == null || !fileVault.exists(path)) return null
+        }
+        return fileVault.absolutePath(path)
+    }
+
     suspend fun prefetch(key: RemoteMangaImageCacheKey, request: RemoteMangaImageRequest) {
         load(key, request)
     }

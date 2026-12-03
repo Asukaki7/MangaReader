@@ -35,6 +35,7 @@ class NativeShelfItem internal constructor(
     val coverPath: String?,
     val currentPage: Int,
     val latestChapterTitle: String?,
+    val supportsRemoteActions: Boolean,
 )
 
 class NativeShelfState internal constructor(
@@ -85,6 +86,8 @@ class NativeReaderBridge {
                         coverPath = book.coverPath,
                         currentPage = book.currentPage,
                         latestChapterTitle = notes[book.id]?.latestChapterTitle,
+                        supportsRemoteActions = book.type == BookType.REMOTE_MANGA &&
+                            !book.sourceId.isNullOrBlank() && !book.sourceBookId.isNullOrBlank(),
                     )
                 },
                 downloading = downloading,
@@ -109,17 +112,30 @@ class NativeReaderBridge {
         onResult,
     )
 
-    fun importFile(url: NSURL, completion: (String?) -> Unit) {
+    fun importFile(url: NSURL, completion: (String?) -> Unit) = runImport(completion) {
+        val file = url.readAsPickedFile() ?: return@runImport "无法读取所选文件，请重试"
+        importer.import(file.name, file.data).fold(
+            onSuccess = { null },
+            onFailure = { it.message ?: "导入失败，请重试" },
+        )
+    }
+
+    fun importImages(urls: List<NSURL>, title: String, completion: (String?) -> Unit) = runImport(completion) {
+        val files = urls.map { url ->
+            val file = url.readAsPickedFile() ?: return@runImport "无法读取所选照片，请重试"
+            file.name to file.data
+        }
+        if (files.isEmpty()) return@runImport "请选择要导入的照片"
+        importer.importImages(files, title.trim().ifBlank { "照片漫画" }).fold(
+            onSuccess = { null },
+            onFailure = { it.message ?: "照片导入失败，请重试" },
+        )
+    }
+
+    private fun runImport(completion: (String?) -> Unit, import: suspend () -> String?) {
         scope.launch {
             val error = try {
-                withContext(Dispatchers.IO) {
-                    val file = url.readAsPickedFile()
-                        ?: return@withContext "无法读取所选文件，请重试"
-                    importer.import(file.name, file.data).fold(
-                        onSuccess = { null },
-                        onFailure = { it.message ?: "导入失败，请重试" },
-                    )
-                }
+                withContext(Dispatchers.IO) { import() }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -131,7 +147,7 @@ class NativeReaderBridge {
 
     fun localCoverUrl(relativePath: String): NSURL? {
         if (relativePath.split('/').any { it.isEmpty() || it == "." || it == ".." }) return null
-        return NSURL.fileURLWithPath(vault.absolutePath(relativePath))
+        return runCatching { NSURL.fileURLWithPath(vault.absolutePath(relativePath)) }.getOrNull()
     }
 
     private fun <T> observe(upstream: Flow<T>, onResult: (T?, String?) -> Unit): NativeReaderObservation =

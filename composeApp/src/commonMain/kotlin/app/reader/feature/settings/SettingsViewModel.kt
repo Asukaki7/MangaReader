@@ -223,6 +223,12 @@ class SettingsViewModel(
         _state.update { it.copy(sourceAuthMessage = null) }
     }
 
+    fun clearMessages() {
+        _state.update {
+            it.copy(copyMangaAuthMessage = null, sourceAuthMessage = null, remoteMangaCacheMessage = null)
+        }
+    }
+
     fun clearRemoteMangaCache() {
         viewModelScope.launch {
             val message = try {

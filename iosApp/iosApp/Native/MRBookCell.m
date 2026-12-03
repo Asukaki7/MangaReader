@@ -92,18 +92,31 @@
 }
 
 - (void)configureWithItem:(ComposeAppNativeShelfItem *)item coverURL:(NSURL *)coverURL cache:(NSCache<NSURL *, UIImage *> *)cache {
-    [self resetCoverRequest];
     BOOL isNovel = item.kind == ComposeAppNativeReaderKind.novel;
-    self.placeholder.image = [UIImage systemImageNamed:isNovel ? @"text.book.closed" : @"book.closed"];
-    self.bookTitle.text = item.title;
     NSString *progress = item.currentPage > 0
         ? [NSString stringWithFormat:@"读到第 %ld 页", (long)item.currentPage + 1]
         : (isNovel ? @"小说" : @"漫画");
     BOOL hasUpdate = item.latestChapterTitle.length > 0;
-    self.bookDetail.text = hasUpdate ? [@"更新 · " stringByAppendingString:item.latestChapterTitle] : progress;
-    self.bookDetail.textColor = hasUpdate ? self.tintColor : UIColor.secondaryLabelColor;
-    self.accessibilityLabel = item.title;
-    self.accessibilityValue = hasUpdate ? [NSString stringWithFormat:@"%@，%@", progress, self.bookDetail.text] : progress;
+    NSString *detail = hasUpdate ? [@"更新 · " stringByAppendingString:item.latestChapterTitle] : progress;
+    [self configureWithTitle:item.title detail:detail isNovel:isNovel highlighted:hasUpdate coverURL:coverURL cache:cache];
+    if (hasUpdate) {
+        self.accessibilityValue = [NSString stringWithFormat:@"%@，%@", progress, detail];
+    }
+}
+
+- (void)configureWithTitle:(NSString *)title
+                    detail:(NSString *)detail
+                   isNovel:(BOOL)isNovel
+               highlighted:(BOOL)highlighted
+                  coverURL:(NSURL *)coverURL
+                     cache:(NSCache<NSURL *, UIImage *> *)cache {
+    [self resetCoverRequest];
+    self.placeholder.image = [UIImage systemImageNamed:isNovel ? @"text.book.closed" : @"book.closed"];
+    self.bookTitle.text = title;
+    self.bookDetail.text = detail;
+    self.bookDetail.textColor = highlighted ? self.tintColor : UIColor.secondaryLabelColor;
+    self.accessibilityLabel = title;
+    self.accessibilityValue = detail;
 
     if (coverURL == nil) {
         return;
@@ -146,6 +159,17 @@
         }];
         [self.coverTask resume];
     }
+}
+
++ (CGSize)itemSizeForCollectionView:(UICollectionView *)collectionView spacing:(CGFloat)spacing {
+    CGFloat width = MAX(1.0, CGRectGetWidth(collectionView.layoutMarginsGuide.layoutFrame));
+    BOOL accessibility = UIContentSizeCategoryIsAccessibilityCategory(collectionView.traitCollection.preferredContentSizeCategory);
+    CGFloat minimum = accessibility ? 210.0 : 132.0;
+    CGFloat columns = MAX(1.0, MIN(6.0, floor((width + spacing) / (minimum + spacing))));
+    CGFloat itemWidth = floor((width - (columns - 1.0) * spacing) / columns);
+    UIFont *title = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+    UIFont *detail = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
+    return CGSizeMake(itemWidth, ceil(itemWidth * 1.32 + title.lineHeight * 2.0 + detail.lineHeight + 12.0));
 }
 
 static UIImage *MRDownsampleCover(NSData *data) {

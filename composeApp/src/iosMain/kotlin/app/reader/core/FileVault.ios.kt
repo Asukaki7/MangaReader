@@ -17,71 +17,88 @@ import platform.Foundation.dataWithContentsOfFile
 import platform.Foundation.writeToFile
 import platform.posix.memcpy
 
-actual fun createFileVault(): FileVault = IosFileVault()
+/**
+ * iOS 宿主实现的文件操作。调用方在 IO dispatcher 执行，目录和字节格式继续沿用旧版。
+ */
+interface NativeFileBackend {
+    fun write(path: String, data: NSData): Boolean
+    fun read(path: String): NSData?
+    fun delete(path: String): Boolean
+    fun list(path: String): List<String>
+    fun exists(path: String): Boolean
+    fun absolutePath(path: String): String?
+}
+
+private var nativeFileBackend: NativeFileBackend? = null
+
+// 由 AppDelegate 在启动 Koin 前安装。Kotlin 独立测试仍可直接创建文件仓库。
+fun installNativeFileBackend(backend: NativeFileBackend) {
+    nativeFileBackend = backend
+}
+
+actual fun createFileVault(): FileVault = IosFileVault(nativeFileBackend ?: KotlinFoundationFileBackend())
 
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
-class IosFileVault : FileVault {
-
-    private val booksDir: String by lazy {
-        val paths = NSFileManager.defaultManager.URLsForDirectory(
-            NSDocumentDirectory,
-            NSUserDomainMask,
-        )
-        val documentsUrl = paths.first() as NSURL
-        val base = documentsUrl.path + "/books"
-        NSFileManager.defaultManager.createDirectoryAtPath(base, true, null, null)
-        base
-    }
+private class IosFileVault(private val backend: NativeFileBackend) : FileVault {
 
     override suspend fun write(relativePath: String, data: ByteArray) {
         withContext(Dispatchers.IO) {
-            val path = resolve(relativePath)
-            val parent = path.substringBeforeLast('/')
-            NSFileManager.defaultManager.createDirectoryAtPath(parent, true, null, null)
-            val nsData = data.usePinned { pinned ->
-                NSData.create(bytes = pinned.addressOf(0), length = data.size.toULong())
+            val nativeData = if (data.isEmpty()) {
+                NSData()
+            } else {
+                data.usePinned { pinned -> NSData.create(bytes = pinned.addressOf(0), length = data.size.toULong()) }
             }
-            nsData.writeToFile(path, true)
+            check(backend.write(relativePath, nativeData)) { "写入书籍文件失败" }
         }
     }
 
-    override suspend fun read(relativePath: String): ByteArray? {
-        return withContext(Dispatchers.IO) {
-            val path = resolve(relativePath)
-            val nsData = NSData.dataWithContentsOfFile(path) ?: return@withContext null
-            val size = nsData.length.toInt()
-            if (size == 0) return@withContext ByteArray(0)
-            ByteArray(size).also { bytes ->
-                bytes.usePinned { pinned ->
-                    memcpy(pinned.addressOf(0), nsData.bytes, nsData.length)
-                }
-            }
+    override suspend fun read(relativePath: String): ByteArray? =
+        withContext(Dispatchers.IO) { backend.read(relativePath)?.toReaderByteArray() }
+
+    override suspend fun delete(relativePath: String): Boolean =
+        withContext(Dispatchers.IO) { backend.delete(relativePath) }
+
+    override suspend fun list(directory: String): List<String> =
+        withContext(Dispatchers.IO) { backend.list(directory) }
+
+    override fun absolutePath(relativePath: String): String =
+        requireNotNull(backend.absolutePath(relativePath)) { "书籍文件路径无效" }
+
+    override suspend fun exists(relativePath: String): Boolean =
+        withContext(Dispatchers.IO) { backend.exists(relativePath) }
+}
+
+@OptIn(ExperimentalForeignApi::class)
+internal fun NSData.toReaderByteArray(): ByteArray =
+    ByteArray(length.toInt()).also { bytes ->
+        if (bytes.isNotEmpty()) {
+            bytes.usePinned { pinned -> memcpy(pinned.addressOf(0), this.bytes, length) }
         }
     }
 
-    override suspend fun delete(relativePath: String): Boolean {
-        return withContext(Dispatchers.IO) {
-            val path = resolve(relativePath)
-            NSFileManager.defaultManager.removeItemAtPath(path, null)
-        }
+@OptIn(ExperimentalForeignApi::class)
+private class KotlinFoundationFileBackend : NativeFileBackend {
+    private val manager = NSFileManager.defaultManager
+    private val booksDir: String by lazy {
+        val documents = manager.URLsForDirectory(NSDocumentDirectory, NSUserDomainMask).first() as NSURL
+        val directory = requireNotNull(documents.path) + "/books"
+        manager.createDirectoryAtPath(directory, true, null, null)
+        directory
     }
 
-    override suspend fun list(directory: String): List<String> {
-        return withContext(Dispatchers.IO) {
-            val path = resolve(directory)
-            @Suppress("UNCHECKED_CAST")
-            (NSFileManager.defaultManager.contentsOfDirectoryAtPath(path, null) as? List<String>)
-                ?: emptyList()
-        }
+    override fun write(path: String, data: NSData): Boolean {
+        val destination = absolutePath(path)
+        val parent = destination.substringBeforeLast('/')
+        return manager.createDirectoryAtPath(parent, true, null, null) && data.writeToFile(destination, true)
     }
 
-    override fun absolutePath(relativePath: String): String = resolve(relativePath)
+    override fun read(path: String): NSData? = NSData.dataWithContentsOfFile(absolutePath(path))
+    override fun delete(path: String): Boolean = manager.removeItemAtPath(absolutePath(path), null)
 
-    override suspend fun exists(relativePath: String): Boolean {
-        return withContext(Dispatchers.IO) {
-            NSFileManager.defaultManager.fileExistsAtPath(resolve(relativePath))
-        }
-    }
+    @Suppress("UNCHECKED_CAST")
+    override fun list(path: String): List<String> =
+        manager.contentsOfDirectoryAtPath(absolutePath(path), null) as? List<String> ?: emptyList()
 
-    private fun resolve(relativePath: String): String = "$booksDir/$relativePath"
+    override fun absolutePath(path: String): String = "$booksDir/$path"
+    override fun exists(path: String): Boolean = manager.fileExistsAtPath(absolutePath(path))
 }

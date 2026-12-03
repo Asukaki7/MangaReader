@@ -67,7 +67,6 @@ fun DiscoveryScreen(
     viewModel: DiscoveryViewModel,
     onOpenManga: (String) -> Unit,
     onOpenNovel: (String) -> Unit,
-    showTopBar: Boolean = true,
 ) {
     val state by viewModel.state.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -98,7 +97,7 @@ fun DiscoveryScreen(
     }
 
     Scaffold(
-        topBar = { if (showTopBar) TopAppBar(title = { Text("发现") }) },
+        topBar = { TopAppBar(title = { Text("发现") }) },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {

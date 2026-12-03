@@ -5,8 +5,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.interop.LocalUIViewController
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.addressOf
-import kotlinx.cinterop.usePinned
 import platform.Foundation.NSData
 import platform.Foundation.NSURL
 import platform.Foundation.dataWithContentsOfURL
@@ -25,7 +23,6 @@ import platform.UniformTypeIdentifiers.UTTypePDF
 import platform.UniformTypeIdentifiers.UTTypePlainText
 import platform.UniformTypeIdentifiers.UTTypeZIP
 import platform.darwin.NSObject
-import platform.posix.memcpy
 import kotlin.concurrent.AtomicReference
 
 @Composable
@@ -112,7 +109,7 @@ private class IosPhotoPickerLauncher(
                         if (nsData != null) {
                             val ext = extensionForTypeId(typeId)
                             val name = "image_${(index + 1).toString().padStart(4, '0')}.$ext"
-                            nsDataToByteArray(nsData)?.let { bytes ->
+                            nsData.toReaderByteArray().let { bytes ->
                                 while (true) {
                                     val current = collected.value
                                     val updated = current + PickedFile(name, bytes)
@@ -205,19 +202,8 @@ internal fun NSURL.readAsPickedFile(): PickedFile? {
     try {
         val name = lastPathComponent ?: "unknown"
         val nsData = NSData.dataWithContentsOfURL(this) ?: return null
-        return nsDataToByteArray(nsData)?.let { PickedFile(name, it) }
+        return PickedFile(name, nsData.toReaderByteArray())
     } finally {
         if (hasSecurityAccess) stopAccessingSecurityScopedResource()
-    }
-}
-
-@OptIn(ExperimentalForeignApi::class)
-private fun nsDataToByteArray(nsData: NSData): ByteArray? {
-    val size = nsData.length.toInt()
-    if (size == 0) return ByteArray(0)
-    return ByteArray(size).also { arr ->
-        arr.usePinned { pinned ->
-            memcpy(pinned.addressOf(0), nsData.bytes, nsData.length)
-        }
     }
 }

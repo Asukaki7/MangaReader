@@ -9,8 +9,7 @@ typedef void (^MROpenBookHandler)(NSString *bookID, BOOL isNovel);
 
 - (instancetype)initWithBridge:(ComposeAppNativeReaderBridge *)bridge
                       openBook:(MROpenBookHandler)openBook
-                 openDownloads:(dispatch_block_t)openDownloads
-                   manageShelf:(dispatch_block_t)manageShelf;
+                 openDownloads:(dispatch_block_t)openDownloads;
 
 @end
 
